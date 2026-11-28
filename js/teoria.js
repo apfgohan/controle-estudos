@@ -29,12 +29,39 @@ var Teoria = (function () {
     }
 
     raiz.appendChild(el('p', { class: 'data-fraca lista-ordem-ajuda', text: 'Arraste pela alça ⋮⋮ (ou use as setas) para pôr as matérias em ordem de importância. A ordem vale para todas as abas.' }));
-    raiz.appendChild(el('div', { class: 'lista-disciplinas' }, lista.map(function (d, i) { return linhaDisciplina(d, i, lista.length); })));
+    agrupar(lista, linhaDisciplina).forEach(function (n) { raiz.appendChild(n); });
+  }
+
+  // Três grupos (também nas abas Resumos e Questões): teoria finalizada, teoria em andamento e ainda não começada.
+  // A ordem de importância vale dentro de cada grupo. criarLinha(d, posição geral, posição da anterior e da seguinte
+  // no mesmo grupo) devolve a linha da matéria.
+  function agrupar(lista, criarLinha) {
+    var grupos = [['finalizada', 'Teoria finalizada'], ['andamento', 'Estou vendo a teoria'], ['nao', 'Ainda não comecei']];
+    var porGrupo = { finalizada: [], andamento: [], nao: [] };
+    lista.forEach(function (d, i) { porGrupo[estadoTeoria(d)].push({ d: d, i: i }); });
+    return grupos.filter(function (g) { return porGrupo[g[0]].length; }).map(function (g) {
+      var itens = porGrupo[g[0]];
+      return el('div', { class: 'grupo-disciplinas grupo-' + g[0] }, [
+        el('div', { class: 'grupo-disciplinas-titulo' }, [el('span', { text: g[1] }), el('span', { class: 'grupo-disciplinas-qtd', text: String(itens.length) })]),
+        el('div', { class: 'lista-disciplinas' }, itens.map(function (x, k) {
+          return criarLinha(x.d, x.i, k ? itens[k - 1].i : null, k < itens.length - 1 ? itens[k + 1].i : null);
+        }))
+      ]);
+    });
+  }
+
+  // 'finalizada' (todas as aulas concluídas), 'andamento' (alguma aula concluída ou estudo de teoria lançado) ou 'nao'.
+  function estadoTeoria(d) {
+    var p = Dados.progressoTeoria(d.id);
+    if (p.total > 0 && p.feitos === p.total) return 'finalizada';
+    if (p.feitos > 0 || Dados.ultimoEstudo(d.id, 'teoria')) return 'andamento';
+    return 'nao';
   }
 
   // Arrastar uma matéria para outra posição (ordem de importância).
   var arrastando = null;
-  function alcaOrdem(d, i, total) {
+  // ant/prox: posição (na ordem geral) da matéria anterior e da seguinte dentro do mesmo grupo (null nas pontas).
+  function alcaOrdem(d, i, ant, prox) {
     var alca = el('span', { class: 'linha-alca', draggable: 'true', title: 'Arraste para mudar a ordem', text: '⋮⋮' });
     alca.addEventListener('dragstart', function (e) {
       arrastando = d.id;
@@ -46,9 +73,9 @@ var Teoria = (function () {
     });
     alca.addEventListener('dragend', function () { arrastando = null; document.querySelectorAll('.linha-disciplina').forEach(function (l) { l.classList.remove('arrastando', 'soltar-antes', 'soltar-depois'); }); });
     return el('div', { class: 'linha-ordem' }, [
-      el('button', { type: 'button', class: 'linha-seta', title: 'Subir', disabled: i === 0, text: '▲', onclick: function () { Dados.moverDisciplina(d.id, i - 1); App.atualizar(); } }),
+      el('button', { type: 'button', class: 'linha-seta', title: 'Subir', disabled: ant == null, text: '▲', onclick: function () { Dados.moverDisciplina(d.id, ant); App.atualizar(); } }),
       alca,
-      el('button', { type: 'button', class: 'linha-seta', title: 'Descer', disabled: i === total - 1, text: '▼', onclick: function () { Dados.moverDisciplina(d.id, i + 1); App.atualizar(); } })
+      el('button', { type: 'button', class: 'linha-seta', title: 'Descer', disabled: prox == null, text: '▼', onclick: function () { Dados.moverDisciplina(d.id, prox); App.atualizar(); } })
     ]);
   }
   function soltavel(linha, i) {
@@ -73,11 +100,11 @@ var Teoria = (function () {
     return linha;
   }
 
-  function linhaDisciplina(d, i, total) {
+  function linhaDisciplina(d, i, ant, prox) {
     var p = Dados.progressoTeoria(d.id);
     var completa = p.total > 0 && p.feitos === p.total;
     return soltavel(el('div', { class: 'linha-disciplina com-ordem', style: { borderLeftColor: d.cor } }, [
-      alcaOrdem(d, i, total),
+      alcaOrdem(d, i, ant, prox),
       el('div', { class: 'linha-nome' + (completa ? ' completo' : ''), text: d.nome }),
       el('div', { class: 'linha-config' }, [
         UI.botaoEngrenagem(function () { editarDisciplina(d); }, 'Editar disciplina'),
@@ -785,5 +812,5 @@ var Teoria = (function () {
     else renderLista(raiz);
   }
 
-  return { render: render, editarDisciplina: editarDisciplina, trocarDisciplina: trocarDisciplina, historico: historico, importarIncidencia: importarIncidencia };
+  return { render: render, agrupar: agrupar, estadoTeoria: estadoTeoria, editarDisciplina: editarDisciplina, trocarDisciplina: trocarDisciplina, historico: historico, importarIncidencia: importarIncidencia };
 })();

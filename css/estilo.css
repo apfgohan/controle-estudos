@@ -2032,3 +2032,15 @@ a.rec-caderno:hover { text-decoration: underline; }
 .lei-conferir-rotulo { font-weight: 800; color: #17306b; margin-bottom: 4px; }
 .lei-conferir-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lei-conferir-acoes .lei-questao-ligar { flex: 1; min-width: 220px; }
+/* Meta atual: mesma altura do Ciclo de estudos, com o andamento do bloco e os botões no pé */
+.grade-topo { align-items: stretch; }
+.coluna-lateral > .painel-ciclo { height: 100%; }
+.proxima .proxima-acoes { margin-top: auto; }
+.proxima-andamento { margin: 0; }
+.proxima-andamento .processo-grupo-topo { font-size: 13px; font-weight: 700; }
+.proxima-andamento .processo-etapas { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+
+/* Matérias agrupadas (Teoria, Resumos, Questões): finalizadas, em andamento e não começadas */
+.grupo-disciplinas { margin-bottom: 22px; }
+.grupo-disciplinas-titulo { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-2); }
+.grupo-disciplinas-qtd { padding: 1px 8px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--borda); color: var(--texto-3); font-size: 11.5px; letter-spacing: 0; }

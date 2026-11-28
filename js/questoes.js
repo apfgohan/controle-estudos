@@ -33,7 +33,8 @@ var Questoes = (function () {
       return;
     }
 
-    raiz.appendChild(el('div', { class: 'lista-disciplinas' }, lista.map(linhaDisciplina)));
+    // Agrupadas como no Controle de Teoria: finalizadas, em andamento e não começadas.
+    Teoria.agrupar(lista, function (d) { return linhaDisciplina(d); }).forEach(function (n) { raiz.appendChild(n); });
   }
 
   function linhaDisciplina(d) {

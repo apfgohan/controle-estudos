@@ -1,7 +1,7 @@
 // Página "Metas" (a principal): perfil, previsão, metas da semana, meta atual, ciclo e as próximas metas do ciclo.
 var Metas = (function () {
   var el = UI.el;
-  var MINIMO_PROXIMAS = 10;
+  var MINIMO_PROXIMAS = 20;
   var META_ACERTO = 80;
 
   // Tipo de cada etapa: classe de cor (mesmas das recomendações), nome e ícone.
@@ -127,18 +127,17 @@ var Metas = (function () {
     return { pct: tot.n ? tot.a / tot.n * 100 : null, n: tot.n, texto: nome ? 'Acerto nas questões ' + nome : '' };
   }
 
-  // Próximas metas: do lugar seguinte ao atual até o fim da volta; se forem poucas, entra a volta seguinte até somar 10.
-  // Quando a mesma matéria aparece mais de uma vez, cada vaga pega a etapa seguinte dela.
+  // Próximas metas: do lugar seguinte ao atual até o fim da volta; se forem poucas, entram as voltas seguintes até
+  // somar 20. Quando a mesma matéria aparece mais de uma vez, cada vaga pega a etapa seguinte dela.
   function proximas() {
     var c = Dados.db.ciclo, n = c.itens.length, lista = [];
     if (!n) return lista;
     var cache = {}, volta = c.voltas || 0, atual = c.itens[c.posicaoAtual];
     var dAtual = atual && Dados.disciplina(atual.disciplinaId);
     if (dAtual) etapasDa(dAtual, cache).usados++; // a meta atual já usa a primeira etapa da matéria dela
-    for (var passo = 1; passo <= n * 3; passo++) {
+    for (var passo = 1; passo <= Math.max(n, MINIMO_PROXIMAS) * 2; passo++) {
       var pos = (c.posicaoAtual + passo) % n, v = volta + Math.floor((c.posicaoAtual + passo) / n);
       if (v > volta && lista.length >= MINIMO_PROXIMAS) break;
-      if (v > volta + 1) break;
       var item = c.itens[pos], d = Dados.disciplina(item.disciplinaId);
       if (!d) continue;
       var et = etapasDa(d, cache), x = et.lista[et.usados] || null;
@@ -206,7 +205,7 @@ var Metas = (function () {
     var ac = acertos(), voltaAtual = c.voltas || 0, caixa = el('div', { class: 'metas-lista' });
     var grupo = null;
     lista.forEach(function (m) {
-      var g = m.volta === voltaAtual ? 'Nesta volta (volta ' + (voltaAtual + 1) + ')' : 'Próxima volta (volta ' + (m.volta + 1) + ')';
+      var g = m.volta === voltaAtual ? 'Nesta volta (volta ' + (voltaAtual + 1) + ')' : m.volta === voltaAtual + 1 ? 'Próxima volta (volta ' + (m.volta + 1) + ')' : 'Volta ' + (m.volta + 1);
       if (g !== grupo) { grupo = g; caixa.appendChild(el('div', { class: 'metas-grupo', text: g })); }
       caixa.appendChild(cartao(m, ac));
     });

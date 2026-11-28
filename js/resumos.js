@@ -62,17 +62,18 @@ var Resumos = (function () {
       ]));
       return;
     }
-    var caixa = el('div', { class: 'lista-disciplinas' });
+    // Agrupadas como no Controle de Teoria: finalizadas, em andamento e não começadas.
+    var caixa = el('div');
     raiz.appendChild(caixa);
     function desenhar(recs) {
       var porId = {};
       recs.forEach(function (r) { porId[r.disciplinaId] = r; });
       caixa.innerHTML = '';
-      lista.forEach(function (d) {
+      Teoria.agrupar(lista, function (d) {
         var r = porId[d.id];
         // Resumo que está só na nuvem (aparelho novo): o índice diz que ele existe, sem baixar o texto.
         var temTexto = r && (r.naNuvem ? (r.tamanho > 0) : textoPuro(r.html).trim());
-        caixa.appendChild(el('div', { class: 'linha-disciplina', style: { borderLeftColor: d.cor } }, [
+        return el('div', { class: 'linha-disciplina', style: { borderLeftColor: d.cor } }, [
           el('div', { class: 'linha-nome', text: d.nome }),
           el('div', { class: 'linha-config' }),
           el('div', { class: 'linha-metricas' }, [
@@ -81,8 +82,8 @@ var Resumos = (function () {
             UI.metrica('Última edição', temTexto ? UI.haQuanto(isoDe(r.atualizadoEm)) : 'Sem resumo')
           ]),
           el('a', { class: 'btn btn-abrir', href: '#/resumos/' + d.id }, [temTexto ? 'Abrir resumo' : 'Começar resumo', UI.icone('seta')])
-        ]));
-      });
+        ]);
+      }).forEach(function (n) { caixa.appendChild(n); });
     }
     desenhar([]);
     ResumosDados.listar().then(desenhar).then(function () { return ResumosDados.listarComNuvem(); }).then(function (r) { if (r) desenhar(r); }).catch(function (e) { UI.aviso(e.message); });

@@ -281,6 +281,7 @@ var Dashboard = (function () {
         UI.metrica('Último estudo', UI.haQuanto(Dados.ultimoEstudo(d.id)))
       ]),
       rec,
+      andamentoAtual(d, modo),
       anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : el('div', { class: 'sem-anotacao', text: 'Nenhuma anotação deixada na última sessão desta matéria.' }),
       el('div', { class: 'proxima-acoes' }, [
         lancar,
@@ -698,6 +699,43 @@ var Dashboard = (function () {
         if (n !== p.rodada) return grupo('Volta ' + n, 'Concluída', blocos);
         return grupo('Volta ' + n + ' (atual)', feitas.length + '/' + total, blocos.concat(p.faltam.map(function (e, i) { return bloquinhoRevisao(e, i ? '' : 'atual'); })));
       })
+    ]);
+  }
+
+  // Andamento do bloco da vez (Modo Leitura) ou da volta atual (Modo Revisão), para a caixa da meta atual:
+  // o mesmo grupo de etapas do "Ver processo".
+  function andamentoAtual(d, modo) {
+    if (modo.modo === 'revisao') {
+      var p = Dados.planoRevisao(d.id);
+      var feitas = p.historico.filter(function (e) { return e.rodada === p.rodada; });
+      var total = feitas.length + p.faltam.length;
+      p.faltam.forEach(function (e) {
+        if (e.tipo === 'fracos' && p.etapa === 'fracos' && e.trio) e.progresso = e.trio.filter(function (a) { return a.concluido; }).length + '/' + e.trio.length + ' cadernos';
+      });
+      return el('div', { class: 'processo-grupo proxima-andamento' }, [
+        el('div', { class: 'processo-grupo-topo' }, [el('span', { text: 'Volta ' + p.rodada + ' do Modo Revisão' }), el('span', { class: 'data-fraca', text: feitas.length + '/' + total })]),
+        el('div', { class: 'processo-etapas' }, feitas.map(function (e) { return bloquinhoRevisao(e, 'feita'); })
+          .concat(p.faltam.map(function (e, i) { return bloquinhoRevisao(e, i ? '' : 'atual'); })))
+      ]);
+    }
+    var plano = modo.plano;
+    if (!plano.blocos || !plano.pendentes.length) return null;
+    var atual = plano.pendentes[0], grupos = [];
+    plano.itens.forEach(function (it) {
+      var passoGrupo = it.tipo === 'favoritas' ? it.passo - 1 : it.passo;
+      var g = grupos[grupos.length - 1];
+      if (!g || g.passo !== passoGrupo) grupos.push(g = { passo: passoGrupo, itens: [] });
+      g.itens.push(it);
+    });
+    var grupo = grupos.filter(function (g) { return g.itens.indexOf(atual) >= 0; })[0];
+    if (!grupo) return null;
+    var blocos = Dados.blocosDe(d.id), prontos = grupo.itens.filter(function (it) { return it.concluido; }).length;
+    return el('div', { class: 'processo-grupo proxima-andamento' }, [
+      el('div', { class: 'processo-grupo-topo' }, [
+        el('span', { text: grupo.passo <= blocos.length ? blocos[grupo.passo - 1].nome : 'Depois da última teoria' }),
+        el('span', { class: 'data-fraca', text: prontos + '/' + grupo.itens.length })
+      ]),
+      el('div', { class: 'processo-etapas' }, grupo.itens.map(function (it) { return bloquinhoEtapa(it, atual); }))
     ]);
   }
 
@@ -1153,6 +1191,18 @@ var Dashboard = (function () {
   function fmtDecimal(v) { return v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
   function textoEtapas(n) { return UI.fmtNum(n) + (n === 1 ? ' etapa' : ' etapas'); }
 
+  // Metas batidas = estudos lançados pela meta do ciclo (os que avançam o ciclo). Semana começa na segunda.
+  function metasBatidas() {
+    var hoje = UI.hoje(), seg = inicioSemana(hoje), segAnt = UI.somarDias(seg, -7), hojeAnt = UI.somarDias(hoje, -7);
+    var agora = 0, antes = 0;
+    Dados.db.sessoes.forEach(function (s) {
+      if (!s.ciclo) return;
+      if (s.data >= seg && s.data <= hoje) agora++;
+      else if (s.data >= segAnt && s.data <= hojeAnt) antes++;
+    });
+    return { agora: agora, antes: antes };
+  }
+
   function caixaPrevisao() {
     var r = Previsao.calcular();
     if (r.vazio) return null;
@@ -1165,14 +1215,17 @@ var Dashboard = (function () {
       linhas = [[textoEtapas(r.etapasRestantes), 'restantes'], ['Sem estudos', 'nas últimas 12 semanas para calcular o ritmo']];
     } else {
       valor = Previsao.fmtMes(r.data);
-      linhas = [
-        [textoEtapas(r.etapasRestantes), 'restantes'],
-        [fmtDecimal(r.horasSemana) + ' h', 'por semana (últimas 12 semanas)'],
-        [r.emRevisao + ' de ' + r.total, 'matérias em Revisão']
-      ];
+      linhas = [[textoEtapas(r.etapasRestantes), 'restantes']];
       if (r.ritmoRecenteBaixo) linhas.push(['Ritmo recente baixo:', fmtDecimal(r.horasSemanaRecente) + ' h/semana nas últimas 4 semanas']);
     }
     if (r.dataMeta) linhas.push([Previsao.fmtMes(r.dataMeta), 'cumprindo a meta de ' + UI.fmtNum(r.metaHoras) + ' h/semana']);
+    // Metas do ciclo cumpridas nesta semana (de segunda até hoje), comparando com os mesmos dias da semana passada.
+    var mb = metasBatidas();
+    var dif = mb.agora - mb.antes;
+    linhas.push(el('div', { class: 'previsao-metas' }, [
+      el('strong', { text: UI.fmtNum(mb.agora) + (mb.agora === 1 ? ' meta batida' : ' metas batidas') }), ' nesta semana ',
+      el('span', { class: classeDiferenca(dif) + ' dif-selo', title: 'Semana passada, até o mesmo dia: ' + mb.antes, text: dif ? (dif > 0 ? '+' : '−') + Math.abs(dif) + ' vs. semana passada' : 'igual à semana passada' })
+    ]));
     function abrir() { detalhePrevisao(r); }
     return el('div', { class: 'caixa-kpi caixa-topo caixa-previsao', role: 'button', tabindex: '0', title: 'Ver o detalhe por matéria', onclick: abrir,
       onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } } }, [
@@ -1181,7 +1234,7 @@ var Dashboard = (function () {
         el('div', { class: 'previsao-valor', text: valor })
       ]),
       el('div', { class: 'caixa-linhas' }, linhas.map(function (l) {
-        return el('div', null, [el('strong', { text: l[0] }), ' ' + l[1]]);
+        return Array.isArray(l) ? el('div', null, [el('strong', { text: l[0] }), ' ' + l[1]]) : l;
       })),
       faixaSequencia(Patentes.calcular())
     ]);
