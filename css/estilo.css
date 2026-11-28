@@ -1,55 +1,113 @@
-/* Tema escuro com destaques em azul. As cores ficam só aqui; o resto do arquivo usa as variáveis. */
+/* Controle de Estudos v.2 — tema claro (padrão) com grafite e azul-marinho; tema escuro em html.tema-escuro.
+   As cores ficam só aqui; o resto do arquivo usa as variáveis. */
 :root {
+  color-scheme: light;
+  --fundo: #eef1f6;
+  --superficie: #ffffff;
+  --superficie-2: #f6f8fb;
+  --superficie-3: #eceff4;
+  --borda: #dde2ea;
+  --borda-forte: #c6cdd8;
+  --dica: #ffffff;
+  --texto: #23272f;
+  --texto-2: #535b68;
+  --texto-3: #7b8494;
+  --grafite: #2b313c;
+  --grafite-2: #3a4250;
+  --azul: #1f3b89;
+  --azul-forte: #172d6b;
+  --azul-escuro: #1f3b89;          /* destaque para textos e links */
+  --azul-claro: #e3e9f8;
+  --azul-borda: #c3cfee;
+  --roxo: #5b5fc7;
+  --roxo-texto: #4b2a8f;
+  --roxo-claro: #ece6fb;
+  --roxo-borda: #d3c6f3;
+  --destaque-rgb: 31, 59, 137;
+  --gradiente: linear-gradient(0deg, #1f3b89, #1f3b89);
+  --gradiente-vertical: linear-gradient(0deg, #1f3b89, #1f3b89);
+  --verde: #1f9d4c;
+  --verde-texto: #0c6a28;
+  --verde-claro: #dcf3e3;
+  --verde-borda: #b5e2c3;
+  --amarelo: #d99a00;
+  --amarelo-texto: #7a5600;
+  --amarelo-claro: #fff4d1;
+  --amarelo-borda: #f0d78a;
+  --amarelo-hover: #ffecb3;
+  --ouro: #d9a400;
+  --laranja-claro: #fde9d6;
+  --laranja-borda: #f3c79a;
+  --laranja-texto: #a4520c;
+  --vermelho: #d64545;
+  --vermelho-claro: #fde3e3;
+  --vermelho-borda: #f3b9b9;
+  --vermelho-hover: #fbd3d3;
+  --rosa-claro: #fbe9f4;
+  --rosa-borda: #efc6df;
+  --rosa-texto: #8a2d6b;
+  --teal: #139486;
+  --teal-claro: #d3f3ef;
+  --teal-borda: #a6e2da;
+  --barra-grafico: #c9d3e6;
+  --linha-acerto: #23272f;
+  --topo-fundo: rgba(255, 255, 255, .9);
+  --raio: 14px;
+  --sombra: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 18px rgba(31, 59, 137, .06);
+}
+html.tema-escuro {
   color-scheme: dark;
-  --fundo: #0f111b;
-  --superficie: #171a28;
-  --superficie-2: #1d2131;
-  --superficie-3: #252a3d;
-  --borda: #292e44;
-  --borda-forte: #3c425c;
-  --dica: #272c44;
-  --texto: #eef0f7;
-  --texto-2: #a9b0c4;
-  --texto-3: #727b93;
-  --azul: #3b8cf0;
-  --azul-forte: #2a74d6;
-  --azul-escuro: #7db8ff;          /* destaque para textos e links */
-  --azul-claro: #16264a;
-  --azul-borda: #26427a;
-  --roxo: #6d7cf5;
-  --roxo-texto: #c7a8ff;
-  --roxo-claro: #2a1d48;
-  --roxo-borda: #4e3683;
-  --destaque-rgb: 59, 140, 240;
-  --gradiente: linear-gradient(135deg, #4a9af5, #2f6fe0);
-  --gradiente-vertical: linear-gradient(180deg, #7db8ff, #3b8cf0);
-  --verde: #3ecf7c;
-  --verde-texto: #6fdea0;
-  --verde-claro: #142e25;
-  --verde-borda: #22503b;
-  --amarelo: #f2b33d;
-  --amarelo-texto: #f5c86a;
-  --amarelo-claro: #2e2614;
-  --amarelo-borda: #594619;
-  --amarelo-hover: #3b3018;
+  --fundo: #24262b;
+  --superficie: #30333a;
+  --superficie-2: #2a2d33;
+  --superficie-3: #3a3e46;
+  --borda: #464a53;
+  --borda-forte: #5a5f6a;
+  --dica: #3a3e46;
+  --texto: #e8eaee;
+  --texto-2: #b0b6c0;
+  --texto-3: #8d94a0;
+  --grafite: #3a404c;
+  --grafite-2: #474e5c;
+  --azul: #4363b8;
+  --azul-forte: #34509e;
+  --azul-escuro: #a9c1ff;
+  --azul-claro: #26345c;
+  --azul-borda: #3b4f86;
+  --roxo: #8f8ff0;
+  --roxo-texto: #d6c3ff;
+  --roxo-claro: #382a57;
+  --roxo-borda: #54407f;
+  --destaque-rgb: 67, 99, 184;
+  --gradiente: linear-gradient(0deg, #4363b8, #4363b8);
+  --gradiente-vertical: linear-gradient(0deg, #a9c1ff, #4363b8);
+  --verde: #4cc47a;
+  --verde-texto: #8be3a8;
+  --verde-claro: #173d25;
+  --verde-borda: #245a37;
+  --amarelo: #e8b93a;
+  --amarelo-texto: #f6dd8e;
+  --amarelo-claro: #463a12;
+  --amarelo-borda: #6b5a1c;
+  --amarelo-hover: #54461a;
   --ouro: #f2c14e;
-  --laranja-claro: #31220f;
-  --laranja-borda: #5c3f18;
+  --laranja-claro: #43301a;
+  --laranja-borda: #6b4a22;
   --laranja-texto: #f3a24b;
-  --vermelho: #f2607a;
-  --vermelho-claro: #351a23;
-  --vermelho-borda: #5e2a38;
-  --vermelho-hover: #45202c;
-  --rosa-claro: #261b2b;
-  --rosa-borda: #45304a;
+  --vermelho: #ee6b6b;
+  --vermelho-claro: #4a1f1f;
+  --vermelho-borda: #6e3030;
+  --vermelho-hover: #5a2626;
+  --rosa-claro: #3e2838;
+  --rosa-borda: #5c3a52;
   --rosa-texto: #e3a9d6;
-  --teal: #45cdbd;
-  --teal-claro: #12302f;
-  --teal-borda: #1f5450;
-  --barra-grafico: #2c3b5e;
-  --linha-acerto: #e9edf6;
-  --raio: 16px;
-  --sombra: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .25);
+  --teal: #3cc4b3;
+  --teal-claro: #123d39;
+  --teal-borda: #1f5a54;
+  --barra-grafico: #4a5266;
+  --linha-acerto: #e8eaee;
+  --topo-fundo: rgba(36, 38, 43, .9);
+  --sombra: 0 1px 2px rgba(0, 0, 0, .2), 0 8px 22px rgba(0, 0, 0, .25);
 }
 
 * { box-sizing: border-box; }
@@ -2066,3 +2124,49 @@ a.rec-caderno:hover { text-decoration: underline; }
 .grupo-disciplinas { margin-bottom: 22px; }
 .grupo-disciplinas-titulo { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-2); }
 .grupo-disciplinas-qtd { padding: 1px 8px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--borda); color: var(--texto-3); font-size: 11.5px; letter-spacing: 0; }
+
+/* =====================================================================
+   Controle de Estudos v.2 — acabamento (sobrepõe as regras acima)
+   ===================================================================== */
+body { font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif; }
+
+/* Topo e barra lateral */
+.topo { background: var(--topo-fundo); }
+.lateral-titulo { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--azul-escuro); }
+.lateral-perfil { background: var(--superficie-2); }
+.lateral-menu a { border-radius: 10px; }
+.lateral-menu a.ativo { background: var(--azul); color: #fff; box-shadow: none; }
+.topo-menu a.ativo { background: var(--azul); box-shadow: none; }
+
+/* Título da página: traço vertical à esquerda (como na prévia R2) */
+.pagina-topo > :first-child:not(.pagina-acoes) { border-left: 4px solid var(--azul); padding-left: 14px; }
+.pagina-titulo { color: var(--texto); letter-spacing: -.015em; }
+
+/* Caixas: brancas, borda fina, cantos 14px, sem gradiente */
+.painel { border-radius: var(--raio); border-color: var(--borda); }
+.caixa-kpi { background: var(--superficie); border-radius: var(--raio); }
+.caixa-kpi:hover { transform: none; }
+.caixa-titulo, .secao-titulo { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--texto); }
+.pasta, .lista-disciplinas, .vazio { border-radius: var(--raio); }
+
+/* Botões: cor lisa, sem brilho */
+.btn { border-radius: 10px; }
+.btn-primario, .btn-abrir { background: var(--azul); box-shadow: none; }
+.btn-primario:hover, .btn-abrir:hover { background: var(--azul-forte); filter: none; box-shadow: none; }
+.segmentado button.ativo, .alternar button.ativo { background: var(--superficie); box-shadow: 0 1px 3px rgba(16, 24, 40, .14); }
+html.tema-escuro .segmentado button.ativo, html.tema-escuro .alternar button.ativo { background: var(--superficie-3); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+
+/* Áreas internas e janelas */
+.sessao-area, .campos-teoria { background: var(--superficie-2); }
+.modal-fundo { background: rgba(20, 24, 33, .45); }
+html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
+.modal { border-radius: 16px; }
+
+/* Barras e gráficos: cores lisas do tema */
+.barra-preenchida.completa, .meta-trilho.completa .meta-valor { background: var(--verde); }
+.ritmo-barra { background: var(--azul); }
+.ritmo-barra.bateu { background: var(--verde); }
+.ritmo-meta { border-top-color: var(--texto-3); }
+.ritmo-legenda i { border-top-color: var(--texto-3); }
+.dash-periodos button.ativo, .dash-periodos button:last-child.ativo { background: var(--azul); color: #fff; }
+.tabela-arvore .cont.muito, .pct-erro.muito { color: var(--vermelho); }

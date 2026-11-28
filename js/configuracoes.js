@@ -156,6 +156,23 @@ var Configuracoes = (function () {
     ]);
   }
 
+  // Tema claro (padrão) ou escuro. Fica guardado só neste aparelho; o index.html aplica antes de desenhar a página.
+  var CHAVE_TEMA = 'controle-estudos-tema';
+  function temaAtual() { try { return localStorage.getItem(CHAVE_TEMA) === 'escuro' ? 'escuro' : 'claro'; } catch (e) { return 'claro'; } }
+  function aplicarTema(t) {
+    document.documentElement.classList.toggle('tema-escuro', t === 'escuro');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'escuro' ? '#24262b' : '#eef1f6');
+    try { localStorage.setItem(CHAVE_TEMA, t); } catch (e) { /* sem armazenamento: vale só nesta visita */ }
+  }
+  function painelAparencia() {
+    return el('section', { class: 'painel' }, [
+      el('div', { class: 'grafico-topo' }, [el('h3', { class: 'secao-titulo', text: 'Aparência' })]),
+      UI.campo('Tema', segmentado([['claro', 'Claro'], ['escuro', 'Escuro']], temaAtual(), function (t) { aplicarTema(t); App.atualizar(); }),
+        'Vale só para este aparelho.')
+    ]);
+  }
+
   // Média real de páginas por sessão de teoria (só as sessões em que páginas foram informadas).
   function mediaRealPaginas() {
     var pags = 0, n = 0;
@@ -311,6 +328,7 @@ var Configuracoes = (function () {
       el('div', { class: 'pagina-subtitulo', text: 'Seu perfil e a fase de estudo: Pré-Edital ou o concurso do Pós-Edital.' })
     ])));
     raiz.appendChild(painelPerfil());
+    raiz.appendChild(painelAparencia());
     raiz.appendChild(painelFases());
     raiz.appendChild(painelDrive());
     raiz.appendChild(painelLeitura());
