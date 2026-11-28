@@ -323,6 +323,7 @@ var Dados = (function () {
 
   // Salva no navegador (cópia rápida) e avisa a pasta de dados e a nuvem para gravarem também.
   function salvar() {
+    if (simulando) return; // reavaliação de metas antigas: o plano é refeito com parte dos estudos, nada é gravado
     if (mesclado) { console.warn('Gravação ignorada durante a visão de todas as fases'); return; }
     cacheRel = null;
     db.atualizadoEm = Date.now();
@@ -1335,14 +1336,14 @@ var Dados = (function () {
     // Só o lançamento feito pela meta avança o ciclo; o "+ Estudo extra" e os botões das abas não.
     var atual = campos.daMeta ? itemAtualCiclo() : null;
     var daVez = !!(atual && atual.disciplinaId === s.disciplinaId);
-    var etapa = daVez ? etapaDaMeta(s.disciplinaId) : null; // a meta como estava antes do lançamento
+    var foto = daVez ? fotoMeta(s.disciplinaId, s.aulaIds) : null; // o plano como estava antes do lançamento
     db.sessoes.push(s);
     igualarTotaisRodada(s);
     if (daVez) {
       // Guarda em que posição do ciclo a sessão foi lançada (para mostrar o que foi feito em cada matéria do ciclo).
-      s.ciclo = { itemId: atual.id, volta: db.ciclo.voltas || 0, posicao: db.ciclo.posicaoAtual };
-      metaEmAberto = { sessaoId: s.id, etapa: etapa };
-      s.ciclo.concluida = metaConcluida(s.disciplinaId, etapa);
+      s.ciclo = { itemId: atual.id, volta: db.ciclo.voltas || 0, posicao: db.ciclo.posicaoAtual, modo: foto.modo, regra: REGRA_META };
+      metaEmAberto = { sessaoId: s.id, foto: foto };
+      s.ciclo.concluida = avaliarFoto(s, foto);
       avancarCiclo(1);
     }
     salvar();
@@ -1350,42 +1351,34 @@ var Dados = (function () {
   }
 
   // ---------- Meta batida ----------
-  // A meta só conta como batida quando a etapa dela fica concluída. Lançamento parcial (20 de 30 questões, parte
-  // das páginas) avança o ciclo, mas fica com s.ciclo.concluida = false.
-  var metaEmAberto = null;
+  // Conta como meta batida o lançamento pela meta da vez (o que avança o ciclo) de matéria no Modo Leitura que
+  // concluiu uma etapa rumo ao fim da teoria: na teoria, terminar uma aula/PDF; nas questões, concluir a bateria
+  // (ou rodada de favoritadas, caderno de erros etc.). Leitura parcial, bateria incompleta e matéria no Modo
+  // Revisão avançam o ciclo, mas não contam.
+  var REGRA_META = 2;
+  var metaEmAberto = null, simulando = false, memoMeta = { em: null, r: {} };
   function chaveEtapa(it) {
     return [it.tipo, it.bloco ? it.bloco.id : '', it.numero || '', it.grupo || '', it.parte || '', it.chave || '', it.par ? it.par.par : '', it.passo || ''].join('|');
   }
-  function etapaDaMeta(disciplinaId) {
-    if (modoDeEstudo(disciplinaId).modo === 'revisao') {
-      return { modo: 'revisao', feitas: planoRevisao(disciplinaId).historico.length };
-    }
-    var it = planoTeoria(disciplinaId).pendentes[0];
-    if (!it) return null;
-    var r = { modo: 'leitura', chave: chaveEtapa(it) };
-    // Teoria com páginas por meta: a meta é só o primeiro pedaço (aula e páginas de…até).
-    if (it.tipo === 'teoria' && paginasPorMeta() && it.aulas && it.aulas.length) {
-      var m = metasDaTeoria(it.aulas)[0];
-      if (m) r.pedaco = m.aulas.map(function (x) { return { aulaId: x.aula.id, ate: x.ate || 0 }; });
-    }
+  // Etapas de questões do plano de leitura já concluídas (a teoria é avaliada pelas aulas).
+  function etapasConcluidas(disciplinaId) {
+    var r = {};
+    planoTeoria(disciplinaId).itens.forEach(function (it) { if (it.tipo !== 'teoria' && it.concluido) r[chaveEtapa(it)] = true; });
     return r;
   }
-  function metaConcluida(disciplinaId, etapa) {
-    if (!etapa) return false;
-    if (etapa.modo === 'revisao') {
-      return modoDeEstudo(disciplinaId).modo === 'revisao' && planoRevisao(disciplinaId).historico.length > etapa.feitas;
-    }
-    if (etapa.pedaco) {
-      return etapa.pedaco.every(function (p) {
-        var x = aula(p.aulaId);
-        if (!x) return false;
-        if (x.aula.concluido) return true;
-        return p.ate > 0 && leituraAula(x.aula).lidas >= p.ate;
-      });
-    }
-    var plano = planoTeoria(disciplinaId);
-    if (plano.concluido) return true;
-    return plano.itens.some(function (it) { return it.concluido && chaveEtapa(it) === etapa.chave; });
+  function novaEtapaConcluida(antes, depois) { return Object.keys(depois).some(function (k) { return !antes[k]; }); }
+  function fotoMeta(disciplinaId, aulaIds) {
+    var modo = modoDeEstudo(disciplinaId).modo;
+    if (modo !== 'leitura') return { modo: modo };
+    return {
+      modo: modo, etapas: etapasConcluidas(disciplinaId),
+      aulas: (aulaIds || []).filter(function (id) { var x = aula(id); return x && !x.aula.concluido; })
+    };
+  }
+  function avaliarFoto(s, foto) {
+    if (!foto || foto.modo !== 'leitura') return false;
+    if (s.tipo === 'teoria') return foto.aulas.some(function (id) { var x = aula(id); return !!(x && x.aula.concluido); });
+    return novaEtapaConcluida(foto.etapas, etapasConcluidas(s.disciplinaId));
   }
   // Chamado depois dos passos que vêm após gravar a sessão (concluir aulas, marcar assuntos revistos).
   function fecharMeta() {
@@ -1394,8 +1387,50 @@ var Dados = (function () {
     if (!m) return;
     var s = sessao(m.sessaoId);
     if (!s || !s.ciclo) return;
-    var c = metaConcluida(s.disciplinaId, m.etapa);
+    var c = avaliarFoto(s, m.foto);
     if (c !== s.ciclo.concluida) { s.ciclo.concluida = c; salvar(); }
+  }
+  function lancadaAntes(x, s) {
+    if (x.criadoEm && s.criadoEm) return x.criadoEm < s.criadoEm;
+    return x.data < s.data;
+  }
+  // Lançamentos de antes desta regra: refaz o plano só com os estudos lançados antes deles (sem gravar nada).
+  function avaliarMetaAntiga(s) {
+    var todas = db.sessoes;
+    var anteriores = todas.filter(function (x) { return x !== s && lancadaAntes(x, s); });
+    simulando = true;
+    try {
+      db.sessoes = anteriores;
+      var modo = modoDeEstudo(s.disciplinaId).modo;
+      if (modo !== 'leitura') return { modo: modo, concluida: false };
+      if (s.tipo === 'teoria') {
+        // Aula concluída na data do lançamento e sem nenhum estudo dela lançado depois.
+        var fechou = (s.aulaIds || []).some(function (id) {
+          var x = aula(id);
+          if (!x || !x.aula.concluido || x.aula.dataConclusao !== s.data) return false;
+          return !todas.some(function (o) { return o !== s && !lancadaAntes(o, s) && (o.aulaIds || []).indexOf(id) >= 0; });
+        });
+        return { modo: modo, concluida: fechou };
+      }
+      var antes = etapasConcluidas(s.disciplinaId);
+      db.sessoes = anteriores.concat([s]);
+      return { modo: modo, concluida: novaEtapaConcluida(antes, etapasConcluidas(s.disciplinaId)) };
+    } finally {
+      db.sessoes = todas;
+      simulando = false;
+    }
+  }
+  // { modo, concluida, conta } da sessão que avançou o ciclo (null se ela não veio da meta).
+  function metaDaSessao(s) {
+    if (!s || !s.ciclo) return null;
+    var r;
+    if (s.ciclo.regra === REGRA_META) {
+      r = { modo: s.ciclo.modo, concluida: !!s.ciclo.concluida };
+    } else {
+      if (memoMeta.em !== db.atualizadoEm) memoMeta = { em: db.atualizadoEm, r: {} };
+      r = memoMeta.r[s.id] || (memoMeta.r[s.id] = avaliarMetaAntiga(s));
+    }
+    return { modo: r.modo, concluida: r.concluida, conta: r.modo === 'leitura' && r.concluida, reavaliada: s.ciclo.regra !== REGRA_META };
   }
 
   // O que foi estudado numa posição do ciclo, na volta atual: a sessão que avançou o ciclo naquela posição e as
@@ -2286,7 +2321,7 @@ var Dados = (function () {
     mesImportacao: mesImportacao, ultimoDiaMes: ultimoDiaMes, somarMeses: somarMeses, importacaoDoMes: importacaoDoMes,
     importacaoCompleta: importacaoCompleta, situacaoHistorico: situacaoHistorico, MESES_HISTORICO: MESES_HISTORICO,
     metaFracosDe: metaFracosDe, FRACOS_ASSUNTOS: FRACOS_ASSUNTOS,
-    sessao: sessao, criarSessao: criarSessao, fecharMeta: fecharMeta, atualizarSessao: atualizarSessao, excluirSessao: excluirSessao,
+    sessao: sessao, criarSessao: criarSessao, fecharMeta: fecharMeta, metaDaSessao: metaDaSessao, atualizarSessao: atualizarSessao, excluirSessao: excluirSessao,
     statsQuestoes: statsQuestoes, statsCaderno: statsCaderno, statsPasta: statsPasta,
     progressoTeoria: progressoTeoria, progressoBloco: progressoBloco,
     sessoesDe: sessoesDe, ultimoEstudo: ultimoEstudo, tempoAcumulado: tempoAcumulado,

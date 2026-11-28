@@ -1204,9 +1204,8 @@ var Dashboard = (function () {
     function ordem(a, b) { return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1); }
     return { agora: agora.sort(ordem), antes: antes.sort(ordem), seg: seg, segAnt: segAnt, hoje: hoje, hojeAnt: hojeAnt };
   }
-  // Só conta a meta cumprida por inteiro: lançamento parcial avança o ciclo, mas fica com concluida = false.
-  // Lançamentos de antes dessa regra (sem o campo) contam.
-  function contaComoBatida(s) { return s.ciclo.concluida !== false; }
+  // Só conta matéria no Modo Leitura com a etapa concluída (aula/PDF terminado, bateria completa…); ver Dados.metaDaSessao.
+  function contaComoBatida(s) { var m = Dados.metaDaSessao(s); return !!(m && m.conta); }
   function metasBatidas() {
     var l = listaMetasSemana();
     return { agora: l.agora.filter(contaComoBatida).length, antes: l.antes.filter(contaComoBatida).length };
@@ -1221,9 +1220,12 @@ var Dashboard = (function () {
     var l = listaMetasSemana(), m;
     function linha(s) {
       var d = Dados.disciplina(s.disciplinaId);
-      var c = s.ciclo.concluida;
-      var status = c === true ? ['ok', 'Concluiu a etapa'] : c === false ? ['parcial', 'Parcial: avançou o ciclo, não conta'] : ['antiga', 'Lançada antes da regra nova: conta'];
-      return el('div', { class: 'meta-semana-linha' + (c === false ? ' meta-parcial' : '') }, [
+      var mt = Dados.metaDaSessao(s);
+      var teoria = s.tipo === 'teoria';
+      var status = mt.modo !== 'leitura' ? ['parcial', 'Matéria no Modo Revisão: não conta']
+        : mt.concluida ? ['ok', teoria ? 'Concluiu a aula' : 'Concluiu a etapa']
+        : ['parcial', teoria ? 'Leitura não concluída: não conta' : 'Etapa não concluída: não conta'];
+      return el('div', { class: 'meta-semana-linha' + (mt.conta ? '' : ' meta-parcial') }, [
         el('div', { class: 'meta-semana-dia', text: fmtDiaCurto(s.data) }),
         el('div', { class: 'meta-semana-corpo' }, [
           el('div', { class: 'registro-disc' }, [
@@ -1241,11 +1243,11 @@ var Dashboard = (function () {
       ]);
     }
     function secao(titulo, lista) {
-      var n = lista.filter(contaComoBatida).length, parciais = lista.length - n;
+      var n = lista.filter(contaComoBatida).length, fora = lista.length - n;
       return el('div', { class: 'meta-semana-secao' }, [
         el('div', { class: 'meta-semana-titulo' }, [
           el('strong', { text: titulo }),
-          el('span', { class: 'data-fraca', text: ' · ' + UI.fmtNum(n) + (n === 1 ? ' meta batida' : ' metas batidas') + (parciais ? ' + ' + parciais + (parciais === 1 ? ' parcial' : ' parciais') : '') })
+          el('span', { class: 'data-fraca', text: ' · ' + UI.fmtNum(n) + (n === 1 ? ' meta batida' : ' metas batidas') + (fora ? ' · ' + fora + (fora === 1 ? ' lançamento não conta' : ' lançamentos não contam') : '') })
         ]),
         lista.length ? el('div', { class: 'meta-semana-lista' }, lista.map(linha)) : el('p', { class: 'data-fraca', text: 'Nenhum lançamento pela meta.' })
       ]);
@@ -1253,7 +1255,7 @@ var Dashboard = (function () {
     m = UI.modal('Metas da semana', [
       secao('Nesta semana (' + fmtDiaCurto(l.seg) + ' até ' + fmtDiaCurto(l.hoje) + ')', l.agora),
       secao('Semana passada (' + fmtDiaCurto(l.segAnt) + ' até ' + fmtDiaCurto(l.hojeAnt) + ')', l.antes),
-      el('p', { class: 'data-fraca meta-semana-nota', text: 'Entram aqui os estudos lançados pela "Lançar meta" da matéria da vez (os que avançam o ciclo). Contam como meta batida os que concluíram a etapa da meta; os parciais avançam o ciclo, mas não contam. Lançamentos de antes desta regra não guardam essa informação e contam todos. Estudo extra não entra.' })
+      el('p', { class: 'data-fraca meta-semana-nota', text: 'Entram aqui os estudos lançados pela "Lançar meta" da matéria da vez (os que avançam o ciclo). Só conta como meta batida o que avança a conclusão da teoria: matéria no Modo Leitura que terminou a aula/PDF ou concluiu a etapa de questões (bateria, rodada, caderno de erros). Leitura parcial, bateria incompleta e matérias no Modo Revisão avançam o ciclo, mas não contam. Estudo extra não entra.' })
     ], [{ texto: 'Fechar', classe: 'btn-secundario' }], { subtitulo: 'O que entrou na contagem de metas batidas' });
     m.caixa.classList.add('modal-largo');
   }
