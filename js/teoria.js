@@ -36,16 +36,22 @@ var Teoria = (function () {
   // A ordem de importância vale dentro de cada grupo. criarLinha(d, posição geral, posição da anterior e da seguinte
   // no mesmo grupo) devolve a linha da matéria.
   function agrupar(lista, criarLinha) {
-    var grupos = [['finalizada', 'Teoria finalizada'], ['andamento', 'Estou vendo a teoria'], ['nao', 'Ainda não comecei']];
+    var grupos = [['finalizada', 'Teoria finalizada', 'check'], ['andamento', 'Estou vendo a teoria', 'livro'], ['nao', 'Ainda não comecei', 'relogio']];
     var porGrupo = { finalizada: [], andamento: [], nao: [] };
     lista.forEach(function (d, i) { porGrupo[estadoTeoria(d)].push({ d: d, i: i }); });
     return grupos.filter(function (g) { return porGrupo[g[0]].length; }).map(function (g) {
       var itens = porGrupo[g[0]];
+      // v.2: o título do grupo fica dentro da caixa, com ícone, como nas outras caixas.
       return el('div', { class: 'grupo-disciplinas grupo-' + g[0] }, [
-        el('div', { class: 'grupo-disciplinas-titulo' }, [el('span', { text: g[1] }), el('span', { class: 'grupo-disciplinas-qtd', text: String(itens.length) })]),
-        el('div', { class: 'lista-disciplinas' }, itens.map(function (x, k) {
+        el('div', { class: 'lista-disciplinas' }, [
+          el('div', { class: 'grupo-disciplinas-titulo' }, [
+            el('span', { class: 'grupo-disciplinas-ti' }, UI.icone(g[2])),
+            el('span', { text: g[1] }),
+            el('span', { class: 'grupo-disciplinas-qtd', text: String(itens.length) })
+          ])
+        ].concat(itens.map(function (x, k) {
           return criarLinha(x.d, x.i, k ? itens[k - 1].i : null, k < itens.length - 1 ? itens[k + 1].i : null);
-        }))
+        })))
       ]);
     });
   }
@@ -100,23 +106,42 @@ var Teoria = (function () {
     return linha;
   }
 
+  // Linha da matéria (v.2): nome, progresso e a trilha de aulas (um traço por aula, na ordem dos blocos, preenchido
+  // quando concluída), último estudo e o par de botões editar + abrir.
   function linhaDisciplina(d, i, ant, prox) {
     var p = Dados.progressoTeoria(d.id);
     var completa = p.total > 0 && p.feitos === p.total;
-    return soltavel(el('div', { class: 'linha-disciplina com-ordem', style: { borderLeftColor: d.cor } }, [
+    var aulas = [];
+    Dados.blocosDe(d.id).forEach(function (b) { aulas = aulas.concat(Dados.aulasDe(b.id)); });
+    var trilha = aulas.length
+      ? el('div', { class: 'trilha-aulas', title: p.feitos + ' de ' + p.total + ' aulas concluídas' }, aulas.map(function (a) {
+          return el('i', { class: a.concluido ? 'feita' : '', title: Dados.nomeAula(a) + (a.concluido ? ' · concluída' : '') });
+        }))
+      : el('div', { class: 'data-fraca', text: 'Nenhuma aula cadastrada.' });
+    var linha = el('div', { class: 'linha-disciplina linha-teoria com-ordem', style: { borderLeftColor: d.cor } }, [
       alcaOrdem(d, i, ant, prox),
-      el('div', { class: 'linha-nome' + (completa ? ' completo' : ''), text: d.nome }),
-      el('div', { class: 'linha-config' }, [
-        UI.botaoEngrenagem(function () { editarDisciplina(d); }, 'Editar disciplina'),
-        el('span', { class: 'chip-cor' }, [el('span', { class: 'bolinha', style: { background: d.cor } }), 'Cor'])
+      el('div', { class: 'linha-teoria-corpo' }, [
+        el('div', { class: 'linha-teoria-cab' }, [
+          el('span', { class: 'bolinha', style: { background: d.cor } }),
+          el('span', { class: 'linha-nome' + (completa ? ' completo' : ''), text: d.nome }),
+          el('span', { class: 'linha-teoria-numeros' }, [
+            el('strong', { text: UI.fmtPct(p.pct) }),
+            el('span', { text: p.feitos + ' / ' + p.total + ' aulas' })
+          ])
+        ]),
+        trilha
       ]),
-      el('div', { class: 'linha-metricas' }, [
-        UI.metrica('Progresso', UI.fmtPct(p.pct), completa ? 'completo' : ''),
-        UI.metrica('Aulas', p.feitos + ' / ' + p.total),
-        UI.metrica('Último estudo', UI.haQuanto(Dados.ultimoEstudo(d.id, 'teoria')))
+      el('div', { class: 'linha-teoria-estudo' }, [
+        el('span', { class: 'metrica-rotulo', text: 'Último estudo' }),
+        el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id, 'teoria')) })
       ]),
-      el('a', { class: 'btn btn-abrir', href: '#/teoria/' + d.id }, ['Abrir disciplina', UI.icone('seta')])
-    ]), i);
+      el('div', { class: 'par-botoes' }, [
+        el('button', { type: 'button', class: 'par-editar', title: 'Editar disciplina (nome, cor, peso)', onclick: function () { editarDisciplina(d); } }, UI.icone('engrenagem')),
+        el('a', { class: 'par-abrir', href: '#/teoria/' + d.id }, ['Abrir disciplina', UI.icone('seta')])
+      ])
+    ]);
+    linha.style.setProperty('--cor', d.cor); // a trilha de aulas usa a cor da matéria
+    return soltavel(linha, i);
   }
 
   function editarDisciplina(d) {

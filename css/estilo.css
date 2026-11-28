@@ -2170,3 +2170,47 @@ html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
 .ritmo-legenda i { border-top-color: var(--texto-3); }
 .dash-periodos button.ativo, .dash-periodos button:last-child.ativo { background: var(--azul); color: #fff; }
 .tabela-arvore .cont.muito, .pct-erro.muito { color: var(--vermelho); }
+
+/* ---------- v.2: grupos de matérias (Teoria, Questões, Resumos) e linha da aba Teoria ---------- */
+.grupo-disciplinas { margin-bottom: 14px; }
+.lista-disciplinas > .grupo-disciplinas-titulo { margin: 0; padding: 12px 16px 10px; border-bottom: 1px solid var(--borda); color: var(--texto); font-size: 12px; font-weight: 700; }
+.grupo-disciplinas-ti { width: 24px; height: 24px; border-radius: 7px; display: inline-grid; place-items: center; background: var(--grafite); color: #fff; }
+.grupo-disciplinas-ti .icone { width: 13px; height: 13px; }
+.grupo-disciplinas-qtd { background: var(--superficie-3); border: 0; }
+
+.linha-disciplina.linha-teoria { grid-template-columns: auto minmax(0, 1fr) 130px auto; gap: 16px; padding: 12px 16px 12px 10px; border-left-width: 4px; }
+.linha-teoria .linha-ordem { margin-right: 0; }
+.linha-teoria-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; min-width: 0; }
+.linha-teoria .linha-nome { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linha-teoria .linha-nome.completo { color: var(--texto); }
+.linha-teoria-numeros { margin-left: auto; display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--texto-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.linha-teoria-numeros strong { color: var(--texto); font-size: 13px; }
+.trilha-aulas { display: flex; gap: 3px; }
+.trilha-aulas i { flex: 1; min-width: 2px; height: 8px; border-radius: 3px; background: var(--superficie-3); }
+.trilha-aulas i.feita { background: var(--cor, var(--azul)); }
+.linha-teoria-estudo { text-align: right; }
+.linha-teoria-estudo strong { display: block; font-size: 14px; }
+
+/* Par de botões: editar (engrenagem) + abrir */
+.par-botoes { display: inline-flex; align-items: stretch; border: 1px solid var(--azul); border-radius: 10px; overflow: hidden; }
+.par-editar { width: 38px; border: 0; border-right: 1px solid var(--azul); background: var(--superficie); color: var(--azul-escuro); display: grid; place-items: center; cursor: pointer; }
+.par-editar:hover { background: var(--azul-claro); }
+.par-editar .icone { width: 17px; height: 17px; }
+.par-abrir { display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; background: var(--azul); color: #fff; font-weight: 700; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.par-abrir:hover { background: var(--azul-forte); }
+.par-abrir .icone { width: 15px; height: 15px; }
+
+@media (max-width: 1100px) {
+  .linha-disciplina.linha-teoria { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .linha-disciplina.linha-teoria .linha-ordem { grid-row: span 2; align-self: center; }
+  .linha-teoria-estudo { grid-column: 2; grid-row: 2; text-align: left; display: flex; align-items: baseline; gap: 8px; }
+  .linha-teoria-estudo strong { display: inline; }
+  .linha-teoria .par-botoes { grid-column: 3; grid-row: 2; justify-self: end; }
+}
+@media (max-width: 600px) {
+  .linha-teoria-cab { flex-wrap: wrap; }
+  .linha-teoria-numeros { margin-left: 0; width: 100%; }
+  .linha-disciplina.linha-teoria { grid-template-columns: auto minmax(0, 1fr); }
+  .linha-disciplina.linha-teoria .linha-ordem { grid-row: span 3; }
+  .linha-teoria .par-botoes { grid-column: 2; grid-row: 3; justify-self: start; }
+}
