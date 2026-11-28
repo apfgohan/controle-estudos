@@ -1192,16 +1192,70 @@ var Dashboard = (function () {
   function textoEtapas(n) { return UI.fmtNum(n) + (n === 1 ? ' etapa' : ' etapas'); }
 
   // Metas batidas = estudos lançados pela meta do ciclo (os que avançam o ciclo). Semana começa na segunda.
-  function metasBatidas() {
+  // Lançamentos pela meta da vez nesta semana (segunda até hoje) e na passada (até o mesmo dia), em ordem.
+  function listaMetasSemana() {
     var hoje = UI.hoje(), seg = inicioSemana(hoje), segAnt = UI.somarDias(seg, -7), hojeAnt = UI.somarDias(hoje, -7);
-    var agora = 0, antes = 0;
+    var agora = [], antes = [];
     Dados.db.sessoes.forEach(function (s) {
-      // Só conta a meta cumprida por inteiro: lançamento parcial avança o ciclo, mas fica com concluida = false.
-      if (!s.ciclo || s.ciclo.concluida === false) return;
-      if (s.data >= seg && s.data <= hoje) agora++;
-      else if (s.data >= segAnt && s.data <= hojeAnt) antes++;
+      if (!s.ciclo) return;
+      if (s.data >= seg && s.data <= hoje) agora.push(s);
+      else if (s.data >= segAnt && s.data <= hojeAnt) antes.push(s);
     });
-    return { agora: agora, antes: antes };
+    function ordem(a, b) { return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1); }
+    return { agora: agora.sort(ordem), antes: antes.sort(ordem), seg: seg, segAnt: segAnt, hoje: hoje, hojeAnt: hojeAnt };
+  }
+  // Só conta a meta cumprida por inteiro: lançamento parcial avança o ciclo, mas fica com concluida = false.
+  // Lançamentos de antes dessa regra (sem o campo) contam.
+  function contaComoBatida(s) { return s.ciclo.concluida !== false; }
+  function metasBatidas() {
+    var l = listaMetasSemana();
+    return { agora: l.agora.filter(contaComoBatida).length, antes: l.antes.filter(contaComoBatida).length };
+  }
+
+  var DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  function fmtDiaCurto(iso) {
+    var p = iso.split('-');
+    return DIAS_SEMANA[new Date(+p[0], +p[1] - 1, +p[2]).getDay()] + ' ' + p[2] + '/' + p[1];
+  }
+  function detalheMetasSemana() {
+    var l = listaMetasSemana(), m;
+    function linha(s) {
+      var d = Dados.disciplina(s.disciplinaId);
+      var c = s.ciclo.concluida;
+      var status = c === true ? ['ok', 'Concluiu a etapa'] : c === false ? ['parcial', 'Parcial: avançou o ciclo, não conta'] : ['antiga', 'Lançada antes da regra nova: conta'];
+      return el('div', { class: 'meta-semana-linha' + (c === false ? ' meta-parcial' : '') }, [
+        el('div', { class: 'meta-semana-dia', text: fmtDiaCurto(s.data) }),
+        el('div', { class: 'meta-semana-corpo' }, [
+          el('div', { class: 'registro-disc' }, [
+            el('span', { class: 'bolinha', style: { background: d ? d.cor : '#ccc' } }),
+            el('span', { text: d ? d.nome : '(disciplina excluída)' }),
+            Sessao.seloTipo(s.tipo)
+          ]),
+          el('div', { class: 'registro-detalhe', text: Sessao.descrever(s) })
+        ]),
+        el('div', { class: 'meta-semana-lado' }, [
+          el('div', { class: 'meta-semana-tempo', text: UI.fmtDuracao(s.segundos) }),
+          el('div', { class: 'meta-status meta-status-' + status[0], text: status[1] }),
+          el('button', { type: 'button', class: 'link', text: 'Editar', onclick: function () { m.fechar(); Sessao.abrir({ sessaoId: s.id }); } })
+        ])
+      ]);
+    }
+    function secao(titulo, lista) {
+      var n = lista.filter(contaComoBatida).length, parciais = lista.length - n;
+      return el('div', { class: 'meta-semana-secao' }, [
+        el('div', { class: 'meta-semana-titulo' }, [
+          el('strong', { text: titulo }),
+          el('span', { class: 'data-fraca', text: ' · ' + UI.fmtNum(n) + (n === 1 ? ' meta batida' : ' metas batidas') + (parciais ? ' + ' + parciais + (parciais === 1 ? ' parcial' : ' parciais') : '') })
+        ]),
+        lista.length ? el('div', { class: 'meta-semana-lista' }, lista.map(linha)) : el('p', { class: 'data-fraca', text: 'Nenhum lançamento pela meta.' })
+      ]);
+    }
+    m = UI.modal('Metas da semana', [
+      secao('Nesta semana (' + fmtDiaCurto(l.seg) + ' até ' + fmtDiaCurto(l.hoje) + ')', l.agora),
+      secao('Semana passada (' + fmtDiaCurto(l.segAnt) + ' até ' + fmtDiaCurto(l.hojeAnt) + ')', l.antes),
+      el('p', { class: 'data-fraca meta-semana-nota', text: 'Entram aqui os estudos lançados pela "Lançar meta" da matéria da vez (os que avançam o ciclo). Contam como meta batida os que concluíram a etapa da meta; os parciais avançam o ciclo, mas não contam. Lançamentos de antes desta regra não guardam essa informação e contam todos. Estudo extra não entra.' })
+    ], [{ texto: 'Fechar', classe: 'btn-secundario' }], { subtitulo: 'O que entrou na contagem de metas batidas' });
+    m.caixa.classList.add('modal-largo');
   }
 
   function caixaPrevisao() {
@@ -1223,7 +1277,9 @@ var Dashboard = (function () {
     // Metas do ciclo cumpridas nesta semana (de segunda até hoje), comparando com os mesmos dias da semana passada.
     var mb = metasBatidas();
     var dif = mb.agora - mb.antes;
-    linhas.push(el('div', { class: 'previsao-metas', title: 'Conta a meta da vez lançada pela "Lançar meta" quando a etapa dela fica concluída. Lançamento parcial avança o ciclo, mas não conta como meta batida.' }, [
+    function abrirMetas(e) { e.stopPropagation(); detalheMetasSemana(); }
+    linhas.push(el('div', { class: 'previsao-metas', role: 'button', tabindex: '0', title: 'Ver quais foram', onclick: abrirMetas,
+      onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirMetas(e); } } }, [
       el('strong', { text: UI.fmtNum(mb.agora) + (mb.agora === 1 ? ' meta batida' : ' metas batidas') }), ' nesta semana ',
       el('span', { class: classeDiferenca(dif) + ' dif-selo', title: 'Semana passada, até o mesmo dia: ' + mb.antes, text: dif ? (dif > 0 ? '+' : '−') + Math.abs(dif) + ' vs. semana passada' : 'igual à semana passada' })
     ]));

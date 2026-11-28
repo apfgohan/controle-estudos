@@ -936,6 +936,28 @@ a.rec-caderno:hover { text-decoration: underline; }
 .registro-tipo .selo { min-width: 84px; text-align: center; }
 .registro-disc { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .registro-detalhe { color: var(--texto-2); font-size: 14px; margin-top: 2px; }
+
+/* Metas da semana (clique na linha de metas batidas do card da previsão) */
+.previsao-metas { cursor: pointer; border-radius: 6px; }
+.previsao-metas:hover strong, .previsao-metas:focus-visible strong { text-decoration: underline; }
+.meta-semana-secao + .meta-semana-secao { margin-top: 18px; }
+.meta-semana-titulo { margin-bottom: 8px; }
+.meta-semana-lista { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; }
+.meta-semana-linha { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; align-items: center; padding: 9px 12px; }
+.meta-semana-linha + .meta-semana-linha { border-top: 1px solid var(--borda); }
+.meta-semana-dia { font-size: 13px; color: var(--texto-3); font-weight: 700; }
+.meta-semana-corpo { min-width: 0; }
+.meta-semana-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; text-align: right; max-width: 170px; }
+@media (max-width: 600px) {
+  .meta-semana-linha { grid-template-columns: 1fr; gap: 4px; }
+  .meta-semana-lado { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; max-width: none; text-align: left; }
+}
+.meta-semana-tempo { color: var(--texto-2); }
+.meta-status-ok { color: var(--verde-texto); }
+.meta-status-parcial { color: var(--laranja-texto); }
+.meta-status-antiga { color: var(--texto-3); }
+.meta-parcial .meta-semana-corpo { opacity: .55; text-decoration: line-through; }
+.meta-semana-nota { margin-top: 14px; font-size: 13px; }
 .registro-anotacao { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--rosa-claro); color: var(--rosa-texto); font-size: 13px; }
 .registro-anotacao .icone { width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px; }
 .registro-numeros { text-align: right; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
