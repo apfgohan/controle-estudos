@@ -333,6 +333,7 @@ var Sessao = (function () {
       if (est.tipo === 'revisao') {
         (campos.revisados || []).forEach(function (r) { Dados.marcarRevisto(est.disciplinaId, r.chave, true, data.value); });
       }
+      if (!existente) Dados.fecharMeta();
       if (op.doCronometro) gravarCron(null);
       App.atualizar();
       var ganho = Patentes.aposLancar(patenteAntes);

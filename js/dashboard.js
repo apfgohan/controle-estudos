@@ -1196,7 +1196,8 @@ var Dashboard = (function () {
     var hoje = UI.hoje(), seg = inicioSemana(hoje), segAnt = UI.somarDias(seg, -7), hojeAnt = UI.somarDias(hoje, -7);
     var agora = 0, antes = 0;
     Dados.db.sessoes.forEach(function (s) {
-      if (!s.ciclo) return;
+      // Só conta a meta cumprida por inteiro: lançamento parcial avança o ciclo, mas fica com concluida = false.
+      if (!s.ciclo || s.ciclo.concluida === false) return;
       if (s.data >= seg && s.data <= hoje) agora++;
       else if (s.data >= segAnt && s.data <= hojeAnt) antes++;
     });
@@ -1222,7 +1223,7 @@ var Dashboard = (function () {
     // Metas do ciclo cumpridas nesta semana (de segunda até hoje), comparando com os mesmos dias da semana passada.
     var mb = metasBatidas();
     var dif = mb.agora - mb.antes;
-    linhas.push(el('div', { class: 'previsao-metas' }, [
+    linhas.push(el('div', { class: 'previsao-metas', title: 'Conta a meta da vez lançada pela "Lançar meta" quando a etapa dela fica concluída. Lançamento parcial avança o ciclo, mas não conta como meta batida.' }, [
       el('strong', { text: UI.fmtNum(mb.agora) + (mb.agora === 1 ? ' meta batida' : ' metas batidas') }), ' nesta semana ',
       el('span', { class: classeDiferenca(dif) + ' dif-selo', title: 'Semana passada, até o mesmo dia: ' + mb.antes, text: dif ? (dif > 0 ? '+' : '−') + Math.abs(dif) + ' vs. semana passada' : 'igual à semana passada' })
     ]));
@@ -1310,7 +1311,7 @@ var Dashboard = (function () {
       ]);
     });
     var m = r.medias;
-    var tipos = [['teoria', 'teoria', 'Assuntos de teoria'], ['bateria', 'questoes', 'Baterias de questões'], ['favoritas', 'favoritas', 'Favoritadas'], ['erros', 'erros', 'Baterias de erros'], ['pdf', 'questoes', 'Questões do PDF'], ['anotacoes', 'anotacoes', 'Questões com anotações']];
+    var tipos = [['teoria', 'teoria', 'Aulas de teoria'], ['bateria', 'questoes', 'Baterias de questões'], ['favoritas', 'favoritas', 'Favoritadas'], ['erros', 'erros', 'Baterias de erros'], ['pdf', 'questoes', 'Questões do PDF'], ['anotacoes', 'anotacoes', 'Questões com anotações']];
     UI.modal('Conclusão do edital', [
       !r.concluido && r.data ? el('p', { class: 'modal-desc', text: 'Mantendo o ritmo das últimas 12 semanas (' + fmtDecimal(r.horasSemana) + ' h/semana), a previsão é ' + Previsao.fmtMes(r.data) + '. A data muda conforme o seu ritmo real.' + (r.ritmoRecenteBaixo ? ' Nas últimas 4 semanas o ritmo caiu para ' + fmtDecimal(r.horasSemanaRecente) + ' h/semana; se continuar assim, a data vai se afastar.' : '') }) : null,
       !r.concluido && r.dataMeta ? el('p', { class: 'modal-desc', text: 'Cumprindo a meta de ' + UI.fmtNum(r.metaHoras) + ' h/semana todas as semanas, a previsão é ' + Previsao.fmtMes(r.dataMeta) + '.' }) : null,
@@ -1341,7 +1342,7 @@ var Dashboard = (function () {
         'Cada matéria usa as próprias médias; com menos de 5 aulas concluídas ou 100 questões, usa as gerais: ' + UI.fmtNum(Math.round(m.horasTopico * 60)) + ' min por aula e ' + UI.fmtNum(Math.round(m.questoesHora)) + ' questões por hora.',
         'Cadernos ainda não cadastrados são estimados pela média dos outros; favoritadas sem total, pela média das rodadas já lançadas.',
         'Matéria em Modo Revisão soma só as aulas que faltam, não as baterias pendentes.',
-        'Na teoria, cada assunto conta como uma etapa. Para chegar à data, as etapas restantes são convertidas em horas, porque cada etapa tem um tamanho diferente.'
+        'Na teoria, cada aula conta como uma etapa (bloco ainda sem aulas cadastradas: cada tópico). Para chegar à data, as etapas restantes são convertidas em horas, porque cada etapa tem um tamanho diferente.'
       ].map(function (t) { return el('li', { text: t }); }))
     ], [{ texto: 'Fechar', classe: 'btn-secundario' }], { subtitulo: 'Previsão para concluir a teoria de todas as matérias' }).caixa.classList.add('modal-largo');
   }

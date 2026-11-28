@@ -85,10 +85,11 @@ var Previsao = (function () {
       if (it.tipo === 'teoria') {
         // Cada aula que falta é uma etapa; bloco ainda sem aulas é estimado pelo que faltava nos tópicos antigos.
         var h = it.bloco.herancaTeoria;
-        // Com páginas por meta (Configurações): cada meta que falta (pedaço de PDF ou outra aula) custa uma meta média de teoria.
+        // Com páginas por meta (Configurações): o tempo vem das metas que faltam (pedaço de PDF ou outra aula), cada uma
+        // custando uma meta média de teoria; a etapa mostrada continua sendo a aula.
         if (ppm && it.aulas.length) {
           var nm = Dados.metasDaTeoria(it.aulas).length;
-          etapas.teoria += nm;
+          etapas.teoria += it.aulas.filter(function (a) { return !a.concluido; }).length;
           horas += nm * horasMeta;
           return;
         }
@@ -116,16 +117,11 @@ var Previsao = (function () {
       }
       horas += Math.max(0, questoes) / questoesHora;
     });
-    // O que já foi concluído: assuntos de teoria e etapas de questões do plano.
+    // O que já foi concluído: aulas de teoria (bloco sem aulas: a herança dos tópicos antigos) e etapas de questões.
     var feitas = etapasVazias();
     Dados.blocosDe(d.id).forEach(function (b) {
       var as = Dados.aulasDe(b.id);
-      feitas.teoria += as.length ? as.reduce(function (s, a) {
-        // Com páginas por meta, um PDF conta as metas que as páginas lidas já cobriram.
-        var l = ppm ? Dados.leituraAula(a) : null;
-        if (l && l.total) return s + (a.concluido ? Math.ceil(l.total / ppm) : Math.floor(l.lidas / ppm));
-        return s + (a.concluido ? 1 : 0);
-      }, 0) : b.herancaTeoria ? b.herancaTeoria.feitos : 0;
+      feitas.teoria += as.length ? as.filter(function (a) { return a.concluido; }).length : b.herancaTeoria ? b.herancaTeoria.feitos : 0;
     });
     plano.itens.forEach(function (it) { if (it.concluido && it.tipo !== 'teoria') feitas[it.tipo]++; });
     return { horas: horas, modo: m.modo, etapas: etapas, feitas: feitas };

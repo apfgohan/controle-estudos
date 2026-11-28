@@ -1332,17 +1332,70 @@ var Dados = (function () {
     var s = limparCamposSessao(campos);
     s.id = novoId();
     s.criadoEm = Date.now();
-    db.sessoes.push(s);
-    igualarTotaisRodada(s);
     // Só o lançamento feito pela meta avança o ciclo; o "+ Estudo extra" e os botões das abas não.
     var atual = campos.daMeta ? itemAtualCiclo() : null;
-    if (atual && atual.disciplinaId === s.disciplinaId) {
+    var daVez = !!(atual && atual.disciplinaId === s.disciplinaId);
+    var etapa = daVez ? etapaDaMeta(s.disciplinaId) : null; // a meta como estava antes do lançamento
+    db.sessoes.push(s);
+    igualarTotaisRodada(s);
+    if (daVez) {
       // Guarda em que posição do ciclo a sessão foi lançada (para mostrar o que foi feito em cada matéria do ciclo).
       s.ciclo = { itemId: atual.id, volta: db.ciclo.voltas || 0, posicao: db.ciclo.posicaoAtual };
+      metaEmAberto = { sessaoId: s.id, etapa: etapa };
+      s.ciclo.concluida = metaConcluida(s.disciplinaId, etapa);
       avancarCiclo(1);
     }
     salvar();
     return s;
+  }
+
+  // ---------- Meta batida ----------
+  // A meta só conta como batida quando a etapa dela fica concluída. Lançamento parcial (20 de 30 questões, parte
+  // das páginas) avança o ciclo, mas fica com s.ciclo.concluida = false.
+  var metaEmAberto = null;
+  function chaveEtapa(it) {
+    return [it.tipo, it.bloco ? it.bloco.id : '', it.numero || '', it.grupo || '', it.parte || '', it.chave || '', it.par ? it.par.par : '', it.passo || ''].join('|');
+  }
+  function etapaDaMeta(disciplinaId) {
+    if (modoDeEstudo(disciplinaId).modo === 'revisao') {
+      return { modo: 'revisao', feitas: planoRevisao(disciplinaId).historico.length };
+    }
+    var it = planoTeoria(disciplinaId).pendentes[0];
+    if (!it) return null;
+    var r = { modo: 'leitura', chave: chaveEtapa(it) };
+    // Teoria com páginas por meta: a meta é só o primeiro pedaço (aula e páginas de…até).
+    if (it.tipo === 'teoria' && paginasPorMeta() && it.aulas && it.aulas.length) {
+      var m = metasDaTeoria(it.aulas)[0];
+      if (m) r.pedaco = m.aulas.map(function (x) { return { aulaId: x.aula.id, ate: x.ate || 0 }; });
+    }
+    return r;
+  }
+  function metaConcluida(disciplinaId, etapa) {
+    if (!etapa) return false;
+    if (etapa.modo === 'revisao') {
+      return modoDeEstudo(disciplinaId).modo === 'revisao' && planoRevisao(disciplinaId).historico.length > etapa.feitas;
+    }
+    if (etapa.pedaco) {
+      return etapa.pedaco.every(function (p) {
+        var x = aula(p.aulaId);
+        if (!x) return false;
+        if (x.aula.concluido) return true;
+        return p.ate > 0 && leituraAula(x.aula).lidas >= p.ate;
+      });
+    }
+    var plano = planoTeoria(disciplinaId);
+    if (plano.concluido) return true;
+    return plano.itens.some(function (it) { return it.concluido && chaveEtapa(it) === etapa.chave; });
+  }
+  // Chamado depois dos passos que vêm após gravar a sessão (concluir aulas, marcar assuntos revistos).
+  function fecharMeta() {
+    var m = metaEmAberto;
+    metaEmAberto = null;
+    if (!m) return;
+    var s = sessao(m.sessaoId);
+    if (!s || !s.ciclo) return;
+    var c = metaConcluida(s.disciplinaId, m.etapa);
+    if (c !== s.ciclo.concluida) { s.ciclo.concluida = c; salvar(); }
   }
 
   // O que foi estudado numa posição do ciclo, na volta atual: a sessão que avançou o ciclo naquela posição e as
@@ -2233,7 +2286,7 @@ var Dados = (function () {
     mesImportacao: mesImportacao, ultimoDiaMes: ultimoDiaMes, somarMeses: somarMeses, importacaoDoMes: importacaoDoMes,
     importacaoCompleta: importacaoCompleta, situacaoHistorico: situacaoHistorico, MESES_HISTORICO: MESES_HISTORICO,
     metaFracosDe: metaFracosDe, FRACOS_ASSUNTOS: FRACOS_ASSUNTOS,
-    sessao: sessao, criarSessao: criarSessao, atualizarSessao: atualizarSessao, excluirSessao: excluirSessao,
+    sessao: sessao, criarSessao: criarSessao, fecharMeta: fecharMeta, atualizarSessao: atualizarSessao, excluirSessao: excluirSessao,
     statsQuestoes: statsQuestoes, statsCaderno: statsCaderno, statsPasta: statsPasta,
     progressoTeoria: progressoTeoria, progressoBloco: progressoBloco,
     sessoesDe: sessoesDe, ultimoEstudo: ultimoEstudo, tempoAcumulado: tempoAcumulado,
