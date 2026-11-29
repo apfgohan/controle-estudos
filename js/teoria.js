@@ -35,7 +35,8 @@ var Teoria = (function () {
   // Três grupos (também nas abas Resumos e Questões): teoria finalizada, teoria em andamento e ainda não começada.
   // A ordem de importância vale dentro de cada grupo. criarLinha(d, posição geral, posição da anterior e da seguinte
   // no mesmo grupo) devolve a linha da matéria.
-  function agrupar(lista, criarLinha) {
+  // ladoGrupo (opcional): função que recebe as matérias do grupo e devolve um texto para a direita do título.
+  function agrupar(lista, criarLinha, ladoGrupo) {
     var grupos = [['finalizada', 'Teoria finalizada', 'check'], ['andamento', 'Estou vendo a teoria', 'livro'], ['nao', 'Ainda não comecei', 'relogio']];
     var porGrupo = { finalizada: [], andamento: [], nao: [] };
     lista.forEach(function (d, i) { porGrupo[estadoTeoria(d)].push({ d: d, i: i }); });
@@ -47,7 +48,8 @@ var Teoria = (function () {
           el('div', { class: 'grupo-disciplinas-titulo' }, [
             el('span', { class: 'grupo-disciplinas-ti' }, UI.icone(g[2])),
             el('span', { text: g[1] }),
-            el('span', { class: 'grupo-disciplinas-qtd', text: String(itens.length) })
+            el('span', { class: 'grupo-disciplinas-qtd', text: String(itens.length) }),
+            ladoGrupo ? el('span', { class: 'grupo-disciplinas-lado', text: ladoGrupo(itens.map(function (x) { return x.d; })) }) : null
           ])
         ].concat(itens.map(function (x, k) {
           return criarLinha(x.d, x.i, k ? itens[k - 1].i : null, k < itens.length - 1 ? itens[k + 1].i : null);

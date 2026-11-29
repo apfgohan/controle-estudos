@@ -33,26 +33,46 @@ var Questoes = (function () {
       return;
     }
 
-    // Agrupadas como no Controle de Teoria: finalizadas, em andamento e não começadas.
-    Teoria.agrupar(lista, function (d) { return linhaDisciplina(d); }).forEach(function (n) { raiz.appendChild(n); });
+    // Agrupadas como no Controle de Teoria: finalizadas, em andamento e não começadas (com o total de questões do grupo).
+    Teoria.agrupar(lista, function (d) { return linhaDisciplina(d); }, function (ds) {
+      var n = ds.reduce(function (s, d) { return s + Dados.statsQuestoes(d.id).feitas; }, 0);
+      return UI.fmtNum(n) + (n === 1 ? ' questão' : ' questões');
+    }).forEach(function (n) { raiz.appendChild(n); });
   }
 
+  // Linha da matéria (v.2): nome, acerto, questões e cadernos, a barra de acerto (mesma cor do ponto, com a marca da
+  // zona de atenção em 75%), último treino e o par de botões editar + abrir.
+  var ZONA_ATENCAO = 75;
   function linhaDisciplina(d) {
     var q = Dados.statsQuestoes(d.id);
-    return el('div', { class: 'linha-disciplina', style: { borderLeftColor: d.cor } }, [
-      el('div', { class: 'linha-nome', text: d.nome }),
-      el('div', { class: 'linha-config' }, [
-        UI.botaoEngrenagem(function () { Teoria.editarDisciplina(d); }, 'Editar disciplina'),
-        el('span', { class: 'chip-cor' }, [el('span', { class: 'bolinha', style: { background: d.cor } }), 'Cor'])
+    var nCad = Dados.cadernosDaDisciplina(d.id).length;
+    var nivel = !q.feitas ? '' : q.pct >= 80 ? 'bom' : q.pct >= 65 ? 'medio' : 'ruim'; // as faixas de UI.acerto
+    var linha = el('div', { class: 'linha-disciplina linha-questoes', style: { borderLeftColor: d.cor } }, [
+      el('div', { class: 'linha-teoria-corpo' }, [
+        el('div', { class: 'linha-teoria-cab' }, [
+          el('span', { class: 'bolinha', style: { background: d.cor } }),
+          el('span', { class: 'linha-nome', text: d.nome }),
+          el('span', { class: 'linha-teoria-numeros' }, [
+            q.feitas ? UI.acerto(q.pct, q.feitas) : el('span', { text: 'sem questões' }),
+            el('span', { text: UI.fmtNum(q.feitas) + (q.feitas === 1 ? ' questão' : ' questões') }),
+            el('span', { text: nCad + (nCad === 1 ? ' caderno' : ' cadernos') })
+          ])
+        ]),
+        el('div', { class: 'barra-acerto' + (nivel ? ' acerto-' + nivel : ''), title: q.feitas ? 'Acerto de ' + UI.fmtPct(q.pct) + ' · a marca é a zona de atenção (' + ZONA_ATENCAO + '%)' : 'Sem questões ainda' }, [
+          el('i', { style: { width: (q.feitas ? Math.min(100, q.pct) : 0) + '%' } }),
+          el('em', { style: { left: ZONA_ATENCAO + '%' } })
+        ])
       ]),
-      el('div', { class: 'linha-metricas' }, [
-        UI.metrica('Questões', UI.fmtNum(q.feitas)),
-        el('div', { class: 'metrica' }, [el('div', { class: 'metrica-rotulo', text: 'Acerto' }), el('div', { class: 'metrica-valor' }, UI.acerto(q.pct, q.feitas))]),
-        UI.metrica('Último treino', UI.haQuanto(Dados.ultimoEstudo(d.id, 'questoes'))),
-        UI.metrica('Cadernos', String(Dados.cadernosDaDisciplina(d.id).length))
+      el('div', { class: 'linha-teoria-estudo' }, [
+        el('span', { class: 'metrica-rotulo', text: 'Último treino' }),
+        el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id, 'questoes')) })
       ]),
-      el('a', { class: 'btn btn-abrir', href: '#/questoes/' + d.id }, ['Abrir disciplina', UI.icone('seta')])
+      el('div', { class: 'par-botoes' }, [
+        el('button', { type: 'button', class: 'par-editar', title: 'Editar disciplina (nome, cor, peso)', onclick: function () { Teoria.editarDisciplina(d); } }, UI.icone('engrenagem')),
+        el('a', { class: 'par-abrir', href: '#/questoes/' + d.id }, ['Abrir disciplina', UI.icone('seta')])
+      ])
     ]);
+    return linha;
   }
 
   // ---------- Tela da disciplina ----------

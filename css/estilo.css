@@ -2214,3 +2214,24 @@ html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
   .linha-disciplina.linha-teoria .linha-ordem { grid-row: span 3; }
   .linha-teoria .par-botoes { grid-column: 2; grid-row: 3; justify-self: start; }
 }
+
+/* ---------- v.2: linha da aba Questões (mesmo formato da Teoria, com a barra de acerto) ---------- */
+.grupo-disciplinas-lado { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; color: var(--texto-3); }
+.linha-disciplina.linha-questoes { grid-template-columns: minmax(0, 1fr) 130px auto; gap: 16px; padding: 12px 16px 12px 14px; border-left-width: 4px; }
+.linha-questoes .linha-nome { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linha-questoes .linha-teoria-numeros .acerto { font-size: 13px; color: var(--texto); }
+.barra-acerto { position: relative; height: 8px; border-radius: 999px; background: var(--superficie-3); }
+.barra-acerto > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--texto-3); }
+.barra-acerto.acerto-bom > i { background: var(--verde); }
+.barra-acerto.acerto-medio > i { background: var(--amarelo); }
+.barra-acerto.acerto-ruim > i { background: var(--vermelho); }
+.barra-acerto > em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--texto-3); }
+@media (max-width: 1100px) {
+  .linha-disciplina.linha-questoes { grid-template-columns: minmax(0, 1fr) auto; }
+  .linha-questoes .linha-teoria-estudo { grid-column: 1; grid-row: 2; }
+  .linha-questoes .par-botoes { grid-column: 2; grid-row: 2; justify-self: end; }
+}
+@media (max-width: 600px) {
+  .linha-disciplina.linha-questoes { grid-template-columns: minmax(0, 1fr); }
+  .linha-questoes .par-botoes { grid-column: 1; grid-row: 3; justify-self: start; }
+}
