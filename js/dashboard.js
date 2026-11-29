@@ -405,6 +405,13 @@ var Dashboard = (function () {
         op = { tipo: 'questoes', cadernoIds: [ce.id] };
       }
     } else if (atual.tipo === 'teoria') {
+      // PDF com todas as páginas lançadas mas não concluído (ex.: trocado, somando as páginas do antigo) e com o
+      // marcador do leitor: a leitura passa a valer pela página do marcador (gravado uma vez; depois somam as sessões).
+      atual.aulas.forEach(function (a) {
+        if (a.concluido || !window.Leitor || !Leitor.marcador) return;
+        var l = Dados.leituraAula(a), m = Leitor.marcador(a.id);
+        if (l.total && !l.faltam && m && m.pagina) Dados.ajustarLeituraAula(a.id, Math.min(m.pagina, l.total) - 1);
+      });
       var faltam = atual.aulas.filter(function (a) { return !a.concluido; });
       // A meta (terminar a teoria do bloco) pode exigir várias tarefas; com páginas por tarefa, mostra só o pedaço seguinte (ex.: PDF 00, págs. 21 a 40).
       var metasT = Dados.metasDaTeoria(atual.aulas), ppm = Dados.paginasPorMeta(), estaMeta = ppm && metasT.length ? metasT[0] : null;
@@ -415,8 +422,6 @@ var Dashboard = (function () {
           : 'as ' + l.total + ' págs. já foram lançadas; falta marcar como concluída';
         return Dados.nomeAula(a) + (a.curso ? ' · ' + a.curso : '') + (paginas ? ' · ' + paginas : '');
       }
-      // PDF com todas as páginas lançadas e ainda não concluído: a tarefa é concluir a aula.
-      var lidosSemConcluir = estaMeta ? estaMeta.aulas.filter(function (u) { return u.lido; }) : [];
       detalhe = atual.aulas.length
         ? el('div', null, [
             estaMeta ? el('p', { class: 'rec-nesta-meta' }, [el('strong', { text: 'Nesta tarefa: ' }), estaMeta.aulas.map(function (u) {
@@ -425,23 +430,8 @@ var Dashboard = (function () {
                 : Dados.nomeAula(u.aula);
             }).join(' · ') + (metasT.length > 1 ? ' · ' + metasT.length + ' tarefas estimadas para terminar a meta' : ''),
               (function () { var u = estaMeta.aulas.filter(function (x) { return PdfsDados.temPdf(x.aula.id); })[0];
-                return u ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + u.aula.id + (u.de ? '/' + u.de : '') }, [UI.icone('livro'), 'Abrir PDF']) : null; })(),
-              // Com o marcador do leitor (ex.: PDF trocado e páginas do antigo somadas): continua da página marcada.
-              (function () {
-                var u = lidosSemConcluir.filter(function (x) { return window.Leitor && Leitor.marcador && Leitor.marcador(x.aula.id); })[0];
-                if (!u) return null;
-                var pag = Math.min(Leitor.marcador(u.aula.id).pagina, Dados.totalPaginas(u.aula));
-                return UI.botao('Continuar da pág. ' + pag + ' (marcador)', function () {
-                  Dados.ajustarLeituraAula(u.aula.id, pag - 1);
-                  App.atualizar();
-                  UI.aviso('Contagem de páginas ajustada: ' + (pag - 1) + ' lidas, continue da ' + pag + 'ª');
-                }, 'btn-secundario rec-concluir-aula', 'livro');
-              })(),
-              lidosSemConcluir.length ? UI.botao('Marcar como concluída', function () {
-                lidosSemConcluir.forEach(function (u) { Dados.definirAulaConcluida(u.aula.id, true); });
-                App.atualizar();
-                UI.aviso(lidosSemConcluir.length === 1 ? 'Aula concluída' : 'Aulas concluídas');
-              }, 'btn-secundario rec-concluir-aula', 'check') : null]) : null,
+                return u ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + u.aula.id + (u.de ? '/' + u.de : '') }, [UI.icone('livro'), 'Abrir PDF']) : null; })()
+            ]) : null,
             el('ul', { class: 'rec-topicos' }, faltam.slice(0, 4).map(function (a) {
               return el('li', null, a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: textoAula(a) }) : textoAula(a));
             }).concat(faltam.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (faltam.length - 4) + ' aulas' })] : []))
