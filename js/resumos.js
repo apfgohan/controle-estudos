@@ -239,7 +239,18 @@ var Resumos = (function () {
   };
 
   var CORES_TEXTO = [['Automática', ''], ['Vermelho', '#c62828'], ['Laranja', '#e65100'], ['Verde', '#2e7d32'], ['Azul', '#1565c0'], ['Roxo', '#6a1b9a'], ['Cinza', '#616161']];
-  var CORES_MARCA = [['Sem marca-texto', ''], ['Amarelo', '#fff176'], ['Verde', '#b9f6ca'], ['Azul', '#b3e5fc'], ['Rosa', '#f8bbd0'], ['Laranja', '#ffe0b2']];
+  // Marca-texto (igual ao do leitor de PDF): preferência ligado/cor e o menu/balão flutuante.
+  var CHAVE_MARCA_RESUMO = 'controle-estudos.resumo-marca-texto';
+  var flutuanteResumo = null;
+  function fecharFlutuanteResumo() { if (flutuanteResumo) { flutuanteResumo.remove(); flutuanteResumo = null; } }
+  function posicionarFlutuanteResumo(no, cx, cy) {
+    document.body.appendChild(no);
+    var w = no.offsetWidth, h = no.offsetHeight;
+    no.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, cx - w / 2)) + 'px';
+    no.style.top = (cy + 14 + h > window.innerHeight ? Math.max(8, cy - h - 14) : cy + 14) + 'px';
+  }
+  document.addEventListener('mousedown', function (e) { if (flutuanteResumo && !flutuanteResumo.contains(e.target)) fecharFlutuanteResumo(); });
+  window.addEventListener('hashchange', fecharFlutuanteResumo);
 
   // ---------- Editor da matéria ----------
   function renderMateria(raiz, id) {
@@ -1167,6 +1178,95 @@ var Resumos = (function () {
     ]));
     var botaoCaneta = botao(svg(ICONES.caneta), 'Caneta: escrever por cima do resumo', function () { ligarCaneta(!caneta.ligada); });
 
+    // ---------- Marca-texto igual ao do leitor de PDF ----------
+    // Ligado: arrastar sobre o texto grifa na hora, nas mesmas 5 cores do leitor (teclas 1 a 5 trocam, Esc desliga).
+    // Clicar num grifo (com o marca-texto ligado) abre o balão: trocar a cor, anotar ou excluir.
+    var CORES_GRIFO = (window.Leitor && Leitor.CORES) || [['amarelo', '#FFE283'], ['verde', '#BFEBB2'], ['azul', '#BFDCFB'], ['vermelho', '#FF9696'], ['lilas', '#DCCDFB']];
+    var NOMES_GRIFO = { amarelo: 'Amarelo', verde: 'Verde', azul: 'Azul', vermelho: 'Vermelho', lilas: 'Lilás' };
+    var marca = { ligado: false, cor: CORES_GRIFO[0][0] };
+    try { var mt = JSON.parse(localStorage.getItem(CHAVE_MARCA_RESUMO) || '{}'); marca.ligado = !!mt.ligado; if (CORES_GRIFO.some(function (c) { return c[0] === mt.cor; })) marca.cor = mt.cor; } catch (e) { /* preferência */ }
+    function corGrifo(nome) { var c = CORES_GRIFO.filter(function (x) { return x[0] === nome; })[0]; return c ? c[1] : CORES_GRIFO[0][1]; }
+    var botaoGrifar = botao([UI.icone('grifo'), el('span', { class: 'rb-grifar-texto', text: 'Marca-texto' })], 'Marca-texto: com ele ligado, arraste sobre o texto para grifar · teclas 1 a 5 trocam a cor · Esc desliga', function () { definirMarcaResumo(!marca.ligado); }, 'rb-texto rb-grifar');
+    var bolaGrifo = el('button', { type: 'button', class: 'rb-bola-cor', title: 'Cor do marca-texto (teclas 1 a 5)', 'aria-label': 'Escolher a cor do marca-texto',
+      onmousedown: function (e) { e.preventDefault(); }, onclick: function (e) { e.stopPropagation(); menuCoresGrifo(bolaGrifo); } });
+    function definirMarcaResumo(ligado) {
+      marca.ligado = ligado;
+      botaoGrifar.classList.toggle('ativo', ligado);
+      bolaGrifo.style.background = corGrifo(marca.cor);
+      doc.classList.toggle('modo-grifo', ligado);
+      if (!ligado) fecharFlutuanteResumo();
+      try { localStorage.setItem(CHAVE_MARCA_RESUMO, JSON.stringify({ ligado: ligado, cor: marca.cor })); } catch (e) { /* preferência */ }
+    }
+    function menuCoresGrifo(ancora) {
+      fecharFlutuanteResumo();
+      var r = ancora.getBoundingClientRect();
+      flutuanteResumo = el('div', { class: 'leitor-flutuante leitor-cores' }, CORES_GRIFO.map(function (c, i) {
+        return el('button', { type: 'button', class: 'leitor-cor' + (marca.cor === c[0] ? ' ativa' : ''), title: (NOMES_GRIFO[c[0]] || c[0]) + ' (' + (i + 1) + ')', style: { background: c[1] },
+          onmousedown: function (e) { e.preventDefault(); }, onclick: function () { fecharFlutuanteResumo(); marca.cor = c[0]; definirMarcaResumo(true); } });
+      }));
+      posicionarFlutuanteResumo(flutuanteResumo, r.left + r.width / 2, r.bottom - 8);
+    }
+    function spanGrifo(no) {
+      var s = no && no.closest && no.closest('span[style*="background"]');
+      return s && doc.contains(s) ? s : null;
+    }
+    function nomeCorDoSpan(span) {
+      var m = (getComputedStyle(span).backgroundColor || '').match(/\d+/g);
+      if (!m) return null;
+      var hex = '#' + m.slice(0, 3).map(function (n) { return ('0' + Number(n).toString(16)).slice(-2); }).join('').toUpperCase();
+      var c = CORES_GRIFO.filter(function (x) { return x[1].toUpperCase() === hex; })[0];
+      return c ? c[0] : null;
+    }
+    function abrirBalaoGrifo(span, cx, cy) {
+      fecharFlutuanteResumo();
+      var nota = el('textarea', { rows: 3, value: span.getAttribute('data-nota') || '', placeholder: 'Anotação sobre o trecho (opcional)' });
+      function gravarNota() { var t = nota.value.trim(); if (t) { span.setAttribute('data-nota', t); span.title = t; } else { span.removeAttribute('data-nota'); span.removeAttribute('title'); } alterou(); }
+      var atual = nomeCorDoSpan(span);
+      flutuanteResumo = el('div', { class: 'leitor-flutuante leitor-balao' }, [
+        el('div', { class: 'leitor-balao-trecho', text: '“' + (span.textContent.length > 160 ? span.textContent.slice(0, 160) + '…' : span.textContent) + '”' }),
+        el('div', { class: 'leitor-cores-linha' }, CORES_GRIFO.map(function (c) {
+          return el('button', { type: 'button', class: 'leitor-cor' + (atual === c[0] ? ' ativa' : ''), style: { background: c[1] }, title: 'Trocar para ' + (NOMES_GRIFO[c[0]] || c[0]),
+            onclick: function () { span.style.backgroundColor = c[1]; alterou(); abrirBalaoGrifo(span, cx, cy); } });
+        })),
+        nota,
+        el('div', { class: 'leitor-balao-acoes' }, [
+          el('button', { type: 'button', class: 'link link-perigo', text: 'Excluir', onclick: function () {
+            span.style.backgroundColor = ''; span.removeAttribute('data-nota'); span.removeAttribute('title');
+            if (!(span.getAttribute('style') || '').trim()) { while (span.firstChild) span.parentNode.insertBefore(span.firstChild, span); span.remove(); }
+            fecharFlutuanteResumo(); alterou();
+          } }),
+          el('button', { type: 'button', class: 'btn btn-primario', text: 'OK', onclick: function () { gravarNota(); fecharFlutuanteResumo(); } })
+        ])
+      ]);
+      nota.addEventListener('change', gravarNota);
+      posicionarFlutuanteResumo(flutuanteResumo, cx, cy);
+    }
+    // Soltou a seleção com o marca-texto ligado: grifa o trecho na cor atual.
+    doc.addEventListener('mouseup', function (e) {
+      if (!marca.ligado || caneta.ligada) return;
+      setTimeout(function () {
+        var s = window.getSelection();
+        if (!s.rangeCount || s.isCollapsed || !doc.contains(s.anchorNode) || !doc.contains(s.focusNode)) return;
+        document.execCommand('styleWithCSS', false, true);
+        document.execCommand('hiliteColor', false, corGrifo(marca.cor));
+        s.removeAllRanges();
+        alterou();
+      }, 0);
+    });
+    doc.addEventListener('click', function (e) {
+      if (!marca.ligado || caneta.ligada) return;
+      var s = window.getSelection();
+      if (s && !s.isCollapsed) return;
+      var g = spanGrifo(e.target);
+      if (g) abrirBalaoGrifo(g, e.clientX, e.clientY);
+    });
+    doc.addEventListener('keydown', function (e) {
+      if (!marca.ligado || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') { e.preventDefault(); definirMarcaResumo(false); return; }
+      if (/^[1-5]$/.test(e.key)) { e.preventDefault(); fecharFlutuanteResumo(); marca.cor = CORES_GRIFO[Number(e.key) - 1][0]; definirMarcaResumo(true); }
+    });
+    definirMarcaResumo(marca.ligado);
+
     var barra = el('div', { class: 'resumo-barra' }, [
       grupo([
         botao('Texto', 'Texto normal (Ctrl+Alt+0)', function () { bloco('p'); }, 'rb-texto'),
@@ -1178,9 +1278,9 @@ var Resumos = (function () {
         botao(el('b', { text: 'N' }), 'Negrito (Ctrl+B)', function () { cmd('bold'); }),
         botao(el('i', { text: 'I' }), 'Itálico (Ctrl+I)', function () { cmd('italic'); }),
         botao(el('u', { text: 'S' }), 'Sublinhado (Ctrl+U)', function () { cmd('underline'); }),
-        paleta(CORES_TEXTO, 'Cor do texto', function (c) { cmd('foreColor', c || '#1f2330'); }, el('span', { class: 'rb-a' }, ['A', el('i', { class: 'rb-a-cor' })])),
-        paleta(CORES_MARCA, 'Marca-texto', function (c) { cmd('hiliteColor', c || 'transparent'); }, el('span', { class: 'rb-marca' }, ['ab']))
+        paleta(CORES_TEXTO, 'Cor do texto', function (c) { cmd('foreColor', c || '#1f2330'); }, el('span', { class: 'rb-a' }, ['A', el('i', { class: 'rb-a-cor' })]))
       ]),
+      el('div', { class: 'rb-grupo rb-grupo-grifo' }, [botaoGrifar, bolaGrifo]),
       grupo([
         botao(svg(ICONES.marcadores), 'Lista com marcadores', function () { cmd('insertUnorderedList'); }),
         botao(svg(ICONES.numerada), 'Lista numerada', function () { cmd('insertOrderedList'); })

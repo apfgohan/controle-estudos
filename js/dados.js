@@ -2077,11 +2077,24 @@ var Dados = (function () {
     db.sessoes.forEach(function (s) { var p = s.paginas || {}; for (var id in p) m[id] = (m[id] || 0) + (Number(p[id]) || 0); });
     return (c.paginas = m);
   }
+  // Com leituraBase ({ em, paginas }) na aula — PDF trocado ou contagem ajustada pelo marcador —, valem as páginas
+  // da base mais as lançadas em sessões criadas depois dela.
   function paginasLidas(aulaId, excetoSessaoId) {
-    if (!excetoSessaoId) return mapaPaginas()[aulaId] || 0;
-    var n = 0;
-    db.sessoes.forEach(function (s) { if (s.id !== excetoSessaoId && s.paginas && s.paginas[aulaId]) n += Number(s.paginas[aulaId]) || 0; });
+    var x = aula(aulaId), base = x && x.aula.leituraBase;
+    if (!excetoSessaoId && !base) return mapaPaginas()[aulaId] || 0;
+    var n = base ? Number(base.paginas) || 0 : 0;
+    db.sessoes.forEach(function (s) {
+      if (s.id === excetoSessaoId || !s.paginas || !s.paginas[aulaId]) return;
+      if (base && !((s.criadoEm || 0) > base.em)) return;
+      n += Number(s.paginas[aulaId]) || 0;
+    });
     return n;
+  }
+  // Recomeça a contagem de páginas da aula: n páginas já lidas a partir de agora (ex.: pela página do marcador).
+  function ajustarLeituraAula(aulaId, n) {
+    var x = aula(aulaId); if (!x) return;
+    x.aula.leituraBase = { em: Date.now(), paginas: Math.max(0, Math.round(Number(n) || 0)) };
+    salvar();
   }
   // { total, lidas, faltam, inicio }: inicio = primeira página que falta. Aula concluída não tem páginas pendentes.
   function leituraAula(a, excetoSessaoId) {
@@ -2094,15 +2107,19 @@ var Dados = (function () {
   // Metas que ainda faltam para a teoria de um bloco, em ordem. Com páginas por meta: cada PDF com páginas vira
   // pedaços de N páginas e cada outra aula pendente é uma meta. Sem páginas por meta: o bloco inteiro é uma meta (como antes).
   // Cada meta: { aulas: [{ aula, de, ate }] } (de/ate = páginas, só nos PDFs com páginas).
+  // PDF com todas as páginas já lançadas mas ainda não concluído (conclusão desmarcada, total de páginas alterado
+  // depois…): vira uma meta sem páginas com lido = true, para concluir a aula, em vez de sumir da lista.
   function metasDaTeoria(aulas) {
     var pend = (aulas || []).filter(function (a) { return !a.concluido; });
     var ppm = paginasPorMeta();
     if (!pend.length) return [];
-    if (!ppm) return [{ aulas: pend.map(function (a) { var l = leituraAula(a); return l.total ? { aula: a, de: l.inicio, ate: l.total } : { aula: a }; }) }];
+    function pedacoTodo(a) { var l = leituraAula(a); return !l.total ? { aula: a } : l.faltam ? { aula: a, de: l.inicio, ate: l.total } : { aula: a, lido: true }; }
+    if (!ppm) return [{ aulas: pend.map(pedacoTodo) }];
     var r = [];
     pend.forEach(function (a) {
       var l = leituraAula(a);
       if (!l.total) { r.push({ aulas: [{ aula: a }] }); return; }
+      if (!l.faltam) { r.push({ aulas: [{ aula: a, lido: true }] }); return; }
       for (var p = l.inicio; p <= l.total; p += ppm) r.push({ aulas: [{ aula: a, de: p, ate: Math.min(l.total, p + ppm - 1) }] });
     });
     return r;
@@ -2200,6 +2217,12 @@ var Dados = (function () {
     // Trocou ou removeu o PDF: o arquivo antigo do Google Drive vai para a lixeira de lá.
     var antigo = x.aula.arquivo && x.aula.arquivo.driveId;
     if (antigo && (!ficha || ficha.driveId !== antigo) && window.Drive) Drive.apagar(antigo);
+    // Trocou por outro arquivo: as páginas lançadas no PDF antigo não valem para o novo (a contagem recomeça;
+    // o marcador do leitor mostra onde continuar). Só a ficha do Drive atualizada (mesmo arquivo) não conta como troca.
+    var anterior = x.aula.arquivo;
+    if (ficha && anterior && (anterior.nome !== (ficha.nome || 'aula.pdf') || (Number(anterior.tamanho) || 0) !== (Number(ficha.tamanho) || 0))) {
+      x.aula.leituraBase = { em: Date.now(), paginas: 0 };
+    }
     if (ficha) { x.aula.arquivo = { nome: ficha.nome || 'aula.pdf', tamanho: Number(ficha.tamanho) || 0, paginas: Number(ficha.paginas) || 0 }; if (ficha.driveId) x.aula.arquivo.driveId = ficha.driveId; }
     else delete x.aula.arquivo;
     salvar();
@@ -2336,7 +2359,7 @@ var Dados = (function () {
     paginasPorMeta: paginasPorMeta, definirPaginasPorMeta: definirPaginasPorMeta, totalPaginas: totalPaginas, paginasLidas: paginasLidas,
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
     questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
-    topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, converterTopicosEmAulas: converterTopicosEmAulas,
+    topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
     TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, cursosUsados: cursosUsados,
     atualizarPerfil: atualizarPerfil, criarPausa: criarPausa, encerrarPausa: encerrarPausa,
     ESFERAS: ESFERAS, BANCAS_EDITAL: BANCAS_EDITAL, concurso: concurso, concursos: concursos, faseAtual: faseAtual, infoFase: infoFase,
