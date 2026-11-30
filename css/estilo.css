@@ -2247,3 +2247,12 @@ html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
 .resumo-doc span[data-nota] { border-bottom: 2px dotted rgba(31, 35, 48, .45); }
 .resumo-doc.modo-grifo { cursor: text; caret-color: transparent; }
 .resumo-doc.modo-grifo span[style*="background"] { cursor: pointer; }
+
+/* ---------- v.2: linha da aba Resumos (compacta) ---------- */
+.linha-disciplina.linha-resumo { align-items: center; }
+.linha-resumo .linha-teoria-cab { margin-bottom: 0; }
+.linha-resumo .linha-teoria-numeros strong { margin-right: 2px; }
+.linha-resumo .sem-resumo { font-style: italic; color: var(--texto-3); }
+.par-abrir { min-width: 150px; justify-content: center; }
+.par-abrir.comecar { background: var(--superficie); color: var(--azul-escuro); }
+.par-abrir.comecar:hover { background: var(--azul-claro); }

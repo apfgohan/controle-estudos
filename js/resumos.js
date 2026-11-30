@@ -69,20 +69,32 @@ var Resumos = (function () {
       var porId = {};
       recs.forEach(function (r) { porId[r.disciplinaId] = r; });
       caixa.innerHTML = '';
+      // Resumo que está só na nuvem (aparelho novo): o índice diz que ele existe, sem baixar o texto.
+      function temTexto(d) { var r = porId[d.id]; return !!(r && (r.naNuvem ? (r.tamanho > 0) : textoPuro(r.html).trim())); }
+      // Linha (v.2, versão compacta): nome com títulos e tamanho ao lado, última edição e o par editar + abrir.
       Teoria.agrupar(lista, function (d) {
-        var r = porId[d.id];
-        // Resumo que está só na nuvem (aparelho novo): o índice diz que ele existe, sem baixar o texto.
-        var temTexto = r && (r.naNuvem ? (r.tamanho > 0) : textoPuro(r.html).trim());
-        return el('div', { class: 'linha-disciplina', style: { borderLeftColor: d.cor } }, [
-          el('div', { class: 'linha-nome', text: d.nome }),
-          el('div', { class: 'linha-config' }),
-          el('div', { class: 'linha-metricas' }, [
-            UI.metrica('Títulos', temTexto ? String(r.titulos || 0) : '—'),
-            UI.metrica('Tamanho', temTexto ? tamanhoTexto(r.tamanho) : '—'),
-            UI.metrica('Última edição', temTexto ? UI.haQuanto(isoDe(r.atualizadoEm)) : 'Sem resumo')
+        var r = porId[d.id], tem = temTexto(d);
+        return el('div', { class: 'linha-disciplina linha-questoes linha-resumo', style: { borderLeftColor: d.cor } }, [
+          el('div', { class: 'linha-teoria-cab' }, [
+            el('span', { class: 'bolinha', style: { background: d.cor } }),
+            el('span', { class: 'linha-nome', text: d.nome }),
+            el('span', { class: 'linha-teoria-numeros' }, tem ? [
+              el('span', null, [el('strong', { text: String(r.titulos || 0) }), (r.titulos === 1 ? ' título' : ' títulos')]),
+              el('span', { text: tamanhoTexto(r.tamanho) })
+            ] : [el('span', { class: 'sem-resumo', text: 'ainda sem resumo' })])
           ]),
-          el('a', { class: 'btn btn-abrir', href: '#/resumos/' + d.id }, [temTexto ? 'Abrir resumo' : 'Começar resumo', UI.icone('seta')])
+          el('div', { class: 'linha-teoria-estudo' }, [
+            el('span', { class: 'metrica-rotulo', text: 'Última edição' }),
+            el('strong', { text: tem ? UI.haQuanto(isoDe(r.atualizadoEm)) : 'Sem resumo' })
+          ]),
+          el('div', { class: 'par-botoes' }, [
+            el('button', { type: 'button', class: 'par-editar', title: 'Editar disciplina (nome, cor, peso)', onclick: function () { Teoria.editarDisciplina(d); } }, UI.icone('engrenagem')),
+            el('a', { class: 'par-abrir' + (tem ? '' : ' comecar'), href: '#/resumos/' + d.id }, tem ? ['Abrir resumo', UI.icone('seta')] : ['+ Começar resumo'])
+          ])
         ]);
+      }, function (ds) {
+        var n = ds.filter(temTexto).length;
+        return n + ' de ' + ds.length + ' com resumo';
       }).forEach(function (n) { caixa.appendChild(n); });
     }
     desenhar([]);
