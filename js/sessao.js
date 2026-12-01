@@ -82,7 +82,30 @@ var Sessao = (function () {
     });
   }
 
+  // Revisão no Anki antes das questões (meta de questões do Modo Leitura): aos 10 min, som + aviso, e o topo
+  // passa de "Anki" para "Questões". O tempo segue numa sessão só (os 10 min contam no tempo da meta).
+  var MINUTOS_ANKI_ANTES = 10;
+  function faseAnki() { return !!(cron && cron.contexto && cron.contexto.ankiAntes && !cron.ankiFeito); }
+  function conferirAnki() {
+    if (!cron || !cron.inicio || !cron.contexto || !cron.contexto.ankiAntes || cron.ankiFeito) return;
+    if (segundosCron() < MINUTOS_ANKI_ANTES * 60) return;
+    cron.ankiFeito = true;
+    gravarCron(cron);
+    tocarAviso();
+    avisoQuestoes();
+  }
+  function avisoQuestoes() {
+    var d = cron && cron.contexto && Dados.disciplina(cron.contexto.disciplinaId);
+    UI.modal('Hora das questões', [
+      el('div', { class: 'aviso-anki' }, [UI.icone('check'), el('div', null, [
+        el('strong', { text: 'Os ' + MINUTOS_ANKI_ANTES + ' min de revisão no Anki acabaram.' }),
+        el('p', { class: 'modal-desc', text: 'Comece agora as questões' + (d ? ' de ' + d.nome : '') + '. O cronômetro continua contando o tempo da meta.' })
+      ])])
+    ], [{ texto: 'Começar as questões', classe: 'btn-primario' }], { icone: 'caderno2' });
+  }
+
   function conferirAviso() {
+    conferirAnki();
     if (!cron || !cron.inicio || !cron.aviso || cron.avisado) return;
     if (segundosCron() < cron.aviso * 60) return;
     cron.avisado = true;
@@ -158,6 +181,9 @@ var Sessao = (function () {
       el('span', { class: 'cron-ponto' }),
       el('span', { class: 'cron-tempo', id: 'cron-tempo', text: UI.fmtDuracao(segundosCron()) }),
       alcancou ? el('span', { class: 'cron-meta-ok', text: 'meta ✓', title: 'Tempo de ' + fmtAviso(cron.aviso) + ' alcançado' }) : null,
+      cron.contexto && cron.contexto.ankiAntes ? el('span', { class: 'cron-fase' + (faseAnki() ? ' anki' : ''),
+        title: faseAnki() ? 'Revisão no Anki: ' + MINUTOS_ANKI_ANTES + ' min antes das questões' : 'Revisão no Anki concluída: questões',
+        text: faseAnki() ? 'Anki' : 'Questões' }) : null,
       d || anki ? el('span', { class: 'cron-disc', text: anki ? 'Anki' : d.nome }) : null,
       el('button', { type: 'button', class: 'cron-btn cron-sino' + (cron.aviso ? '' : ' mudo'),
         title: cron.aviso ? 'Aviso em ' + fmtAviso(cron.aviso) + (alcancou ? ' (já tocou)' : '') + ': clique para mudar' : 'Sem aviso: clique para escolher um tempo',
@@ -174,7 +200,7 @@ var Sessao = (function () {
     if (!cron) { document.title = TITULO_BASE; return; }
     var anki = !!(cron.contexto && cron.contexto.tipo === 'anki');
     var d = cron.contexto && Dados.disciplina(cron.contexto.disciplinaId);
-    document.title = (cron.inicio ? '' : '⏸ ') + UI.fmtDuracao(segundosCron()) + ' · ' + (anki ? 'Anki' : d ? d.nome : 'Cronômetro');
+    document.title = (cron.inicio ? '' : '⏸ ') + UI.fmtDuracao(segundosCron()) + ' · ' + (anki ? 'Anki' : d ? d.nome : 'Cronômetro') + (faseAnki() ? ' · Anki' : '');
   }
 
   setInterval(function () {
@@ -353,7 +379,8 @@ var Sessao = (function () {
       botoes.unshift({ texto: 'Iniciar cronômetro', classe: 'btn-contorno btn-esquerda', acao: function () {
         iniciarCron({
           disciplinaId: est.disciplinaId, tipo: est.tipo, aulaIds: est.aulaIds, daMeta: travado,
-          cadernoIds: est.linhas.map(function (l) { return l.cadernoId; }).filter(Boolean)
+          cadernoIds: est.linhas.map(function (l) { return l.cadernoId; }).filter(Boolean),
+          pdf: op.pdf, ankiAntes: !!(travado && op.ankiAntes && est.tipo === 'questoes')
         });
         UI.aviso('Cronômetro iniciado. Clique em "Finalizar" no topo quando terminar.');
       } });

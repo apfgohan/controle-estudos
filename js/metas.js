@@ -76,12 +76,14 @@ var Metas = (function () {
     } else if (it.tipo === 'favoritas') {
       det = it.caderno ? it.caderno.nome + (it.qtd ? ' · ' + plural(it.qtd - it.feitas, 'questão', 'questões') : '') : 'Cadastre o caderno de favoritadas';
     } else if (it.tipo === 'anotacoes') {
-      det = it.caderno ? it.caderno.nome + ' · última meta do Modo Leitura' : 'Cadastre o caderno de questões com anotações';
+      det = it.caderno ? it.caderno.nome + ' · questões com anotações' : 'Cadastre o caderno de questões com anotações';
     } else if (it.tipo === 'pdf') {
       det = it.parte === 'erradas' ? (it.qtd ? plural(it.qtd, 'questão errada', 'questões erradas') : 'Questões que você errar nas ímpares e pares') : 'Questões do próprio PDF da aula';
     } else if (it.tipo === 'erros') {
       det = (it.caderno ? it.caderno.nome : 'Cadastre o caderno de erros') + (it.qtd ? ' · ' + plural(it.qtd - it.feitas, 'questão', 'questões') : '');
     }
+    // Questões do Modo Leitura (menos as favoritadas) começam com 10 min de revisão no Anki.
+    if (['bateria', 'erros', 'anotacoes', 'pdf'].indexOf(it.tipo) >= 0 && det) det += ' · antes, 10 min de Anki';
     if (it.tipo === 'pdf' && it.blocos.length > 1) estrelas = Math.max.apply(null, it.blocos.map(function (bl) { return Dados.relevancia(bl); }));
     else if (it.tipo === 'erros' && it.par) estrelas = Math.max.apply(null, it.par.blocos.map(function (bl) { return Dados.relevancia(bl); }));
     else if (it.bloco) estrelas = Dados.relevancia(it.bloco);

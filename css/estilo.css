@@ -2256,3 +2256,13 @@ html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
 .par-abrir { min-width: 150px; justify-content: center; }
 .par-abrir.comecar { background: var(--superficie); color: var(--azul-escuro); }
 .par-abrir.comecar:hover { background: var(--azul-claro); }
+
+/* ---------- Revisão no Anki antes das questões (Modo Leitura) ---------- */
+.rec-anki { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--teal-claro); border: 1px solid var(--teal-borda); color: var(--texto); font-size: 13px; }
+.rec-anki .icone { width: 16px; height: 16px; color: var(--teal); margin-top: 1px; }
+.rec-anki strong { color: var(--texto); }
+.cron-fase { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--azul-claro); color: var(--azul-escuro); }
+.cron-fase.anki { background: var(--teal-claro); color: var(--teal); }
+.aviso-anki { display: flex; gap: 12px; align-items: flex-start; }
+.aviso-anki > .icone { width: 26px; height: 26px; color: var(--verde); flex-shrink: 0; }
+.aviso-anki strong { display: block; font-size: 15px; margin-bottom: 4px; }

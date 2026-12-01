@@ -234,12 +234,12 @@ var Questoes = (function () {
       return it.tipo === 'erros' && !it.caderno && (i === 0 || plano.itens[i - 1].concluido);
     });
     var semPar = cadernos.filter(function (c) { return !Dados.parDoCaderno(d.id, c); });
-    var avisos = liberados.map(function (it) { return 'Já é hora da bateria de erros ' + (it.par.final ? 'final ' : '') + 'dos ' + Dados.nomePar(it.par) + ': cadastre o caderno de erros.'; });
+    var avisos = liberados.map(function (it) { return 'Já é hora da bateria de erros ' + (it.par.final ? 'de todos os blocos (' + Dados.nomePar(it.par) + ')' : 'dos ' + Dados.nomePar(it.par)) + ': cadastre o caderno de erros.'; });
     if (semPar.length) avisos.push('Cadernos sem blocos definidos: ' + semPar.map(function (c) { return c.nome; }).join(', ') + ' (escolha na engrenagem).');
     return el('div', { class: 'pasta-teoria-info' }, [
       el('p', { class: 'data-fraca', text: 'Um caderno de erros por bateria de erros (' + cadernos.length + ' de ' + total + '): blocos 1 e 2, 3 e 4, e assim por diante, ' +
-        'cada um depois da última bateria dos dois blocos. Os blocos finais, cujas últimas baterias não chegam a ser recomendadas, ficam juntos numa bateria final' +
-        (g.final ? ' (' + Dados.nomePar(g.final) + ')' : '') + '. Cada bateria fica concluída quando todas as questões do caderno forem lançadas.' }),
+        'cada um no fim da linha do 2º bloco do par (ou do último bloco, se ele ficar sozinho)' +
+        (g.final ? '; e, por último, um caderno com os erros de todos os blocos (' + Dados.nomePar(g.final) + ')' : '') + '. Cada bateria fica concluída quando todas as questões do caderno forem lançadas.' }),
       avisos.length ? el('ul', { class: 'pasta-teoria-avisos' }, avisos.map(function (a) { return el('li', null, [UI.icone('alerta'), el('span', { text: a })]); })) : null
     ]);
   }
@@ -294,7 +294,7 @@ var Questoes = (function () {
     if (!par) return el('span', { class: 'data-fraca', text: 'Sem blocos definidos' });
     var s = Dados.statsCaderno(c.id);
     return el('div', null, [
-      el('div', { class: 'caderno-bloco', text: (par.final ? 'Final: ' : '') + Dados.nomePar(par) }),
+      el('div', { class: 'caderno-bloco', text: (par.final ? 'Todos os blocos: ' : '') + Dados.nomePar(par) }),
       !s.total ? el('span', { class: 'data-fraca', text: 'Informe o total' })
         : el('span', { class: 'bateria' + (s.completo ? ' concluida' : s.feitas ? ' parcial' : '') }, s.completo ? 'Concluída' : Math.min(s.feitas, s.total) + '/' + s.total)
     ]);
@@ -398,7 +398,7 @@ var Questoes = (function () {
     var parLivre = erros ? (parAtual || Dados.parSemCaderno(d.id, c ? c.id : null)) : null;
     var grupo = favoritas ? (c && c.grupo ? c.grupo : Dados.grupoLivre(d.id, c ? c.id : null)) : null;
     var n = Dados.cadernosDe(p.id).length + 1;
-    var nomeSugerido = livre ? livre.nome : parLivre ? (parLivre.final ? 'Erros finais — ' : 'Erros — ') + Dados.nomePar(parLivre)
+    var nomeSugerido = livre ? livre.nome : parLivre ? (parLivre.final ? 'Erros de todos os blocos — ' : 'Erros — ') + Dados.nomePar(parLivre)
       : simulado ? 'Simulado ' + String(n).padStart(2, '0')
       : favoritas ? (grupo === 'erros2x' ? 'Favoritadas — Errei 2x ou mais' : 'Favoritadas — Dúvidas')
       : 'Bloco ' + String(n).padStart(2, '0');
@@ -414,7 +414,7 @@ var Questoes = (function () {
     var usadosPar = erros ? Dados.cadernosDe(p.id).filter(function (x) { return (!c || x.id !== c.id) && x.par; }).map(function (x) { return x.par; }) : [];
     var seletorPar = erros ? el('select', null, [el('option', { value: '', text: '— escolha os blocos —' })].concat(pares.map(function (pr) {
       var ocupado = usadosPar.indexOf(pr.par) >= 0;
-      return el('option', { value: pr.par, text: (pr.final ? 'Bateria final — ' : '') + Dados.nomePar(pr) + (ocupado ? ' (já tem caderno)' : ''), disabled: ocupado, selected: parLivre && parLivre.par === pr.par });
+      return el('option', { value: pr.par, text: (pr.final ? 'Todos os blocos — ' : '') + Dados.nomePar(pr) + (ocupado ? ' (já tem caderno)' : ''), disabled: ocupado, selected: parLivre && parLivre.par === pr.par });
     }))) : null;
     var usadosGrupo = favoritas ? Dados.cadernosDe(p.id).filter(function (x) { return (!c || x.id !== c.id) && x.grupo; }).map(function (x) { return x.grupo; }) : [];
     var seletorGrupo = favoritas ? el('select', null, [el('option', { value: '', text: '— escolha o grupo —' })].concat(Dados.GRUPOS_TODOS.map(function (g) {

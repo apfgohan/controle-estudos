@@ -321,7 +321,8 @@ var Dashboard = (function () {
     }
     if (it.tipo === 'anotacoes') return 'Resolver as questões com anotações';
     if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') + ' (PDF)';
-    if (it.tipo === 'erros') return 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
+    if (it.tipo === 'erros') return it.par.final ? 'Realizar o caderno de erros de todos os blocos (' + Dados.nomePar(it.par) + ')'
+      : 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
     return 'Realizar a ' + it.numero + 'ª bateria de questões do ' + it.bloco.nome;
   }
 
@@ -351,7 +352,7 @@ var Dashboard = (function () {
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
           el('div', { class: 'rec-bateria-linha' }, [linkCaderno(ca), el('span', { class: 'rec-faltam', text: atual.feitas ? atual.feitas + ' questões lançadas' : 'Resolva todas as questões do caderno' })]),
-          el('p', { class: 'data-fraca', text: 'Última meta do Modo Leitura. Ao lançar, marque "Finalizei este caderno" quando terminar.' })
+          el('p', { class: 'data-fraca', text: 'Ao lançar, marque "Finalizei este caderno" quando terminar.' })
         ]);
         op = { tipo: 'questoes', cadernoIds: [ca.id] };
       }
@@ -453,6 +454,10 @@ var Dashboard = (function () {
       op = { tipo: 'questoes', cadernoIds: [c.id] };
     }
 
+    // Antes das questões do Modo Leitura (menos as favoritadas): 10 min de revisão no Anki do assunto, dentro do
+    // tempo da meta. Com o cronômetro da meta, um aviso toca aos 10 min (Sessao: contexto.ankiAntes).
+    var ankiAntes = !!(op && op.tipo === 'questoes' && atual.tipo !== 'favoritas');
+    if (ankiAntes) op.ankiAntes = true;
     return comMeta(op, d, el('div', { class: 'recomendacao rec-' + corEtapa(atual) }, [
       el('div', { class: 'rec-topo' }, [
         UI.icone(atual.tipo === 'teoria' ? 'lista' : 'caderno2'),
@@ -460,6 +465,10 @@ var Dashboard = (function () {
       ]),
       el('div', { class: 'rec-principal' }, [
         el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
+        ankiAntes ? el('div', { class: 'rec-anki' }, [
+          UI.icone('cartas'),
+          el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' do assunto do bloco. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.'])
+        ]) : null,
         detalhe
       ]),
       acao && [].concat(acao).some(Boolean) ? el('div', { class: 'rec-rodape' }, acao) : null,

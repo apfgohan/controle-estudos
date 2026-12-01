@@ -728,22 +728,14 @@ var Dados = (function () {
     return pe ? cadernosDe(pe.id).filter(function (c) { return c.par === numero; })[0] || null : null;
   }
 
-  // Baterias de erros do Modo Leitura. O Modo Leitura termina na 2ª bateria do último bloco; por isso só têm
-  // bateria de erros própria os pares cuja última bateria do 2º bloco ainda cabe na sequência. Os demais pares
-  // (que ainda não tenham caderno de erros concluído) se juntam numa única bateria final, ex.: "Blocos 05 a 10".
+  // Baterias de erros do Modo Leitura. Desde dez/2026 todo par tem a sua bateria de erros, na linha do 2º bloco do par (inclusive o último, que pode
+  // ter um bloco só). A bateria "final" passou a ser o caderno de erros de TODOS os blocos, a última etapa do
+  // Modo Leitura (só com 2 pares ou mais; com um par só ela repetiria a do par).
   function gruposDeErros(disciplinaId) {
     if (posEdital(disciplinaId)) return { normais: [], final: null };
-    var bs = blocosDe(disciplinaId), N = bs.length;
-    var atrasoUltima = ATRASO_BATERIA[numBaterias(disciplinaId) - 1];
-    var normais = [], finais = [];
-    paresDeBlocos(disciplinaId).forEach(function (par) {
-      var j = bs.indexOf(par.blocos[par.blocos.length - 1]) + 1;
-      if (j + atrasoUltima <= N) { normais.push(par); return; }
-      var antigo = cadernoDoPar(disciplinaId, par.par);
-      if (!(antigo && statsCaderno(antigo.id).completo)) finais.push(par);
-    });
-    var final = finais.length ? { par: 'final', final: true, pares: finais, blocos: finais.reduce(function (a, p) { return a.concat(p.blocos); }, []) } : null;
-    return { normais: normais, final: final };
+    var pares = paresDeBlocos(disciplinaId);
+    var final = pares.length >= 2 && !errosTodosDispensado(disciplinaId) ? { par: 'final', final: true, todos: true, pares: pares, blocos: blocosDe(disciplinaId) } : null;
+    return { normais: pares, final: final };
   }
 
   // O par (ou a bateria final) a que um caderno de erros pertence.
@@ -833,17 +825,15 @@ var Dados = (function () {
     });
   }
 
-  // Sequência do Modo Leitura: no passo n vêm a teoria do bloco n e as baterias
-  // 1ª do bloco n, 2ª do n-1 e 3ª do n-3. Depois da última teoria, a sequência termina
-  // na 2ª bateria do último bloco (as baterias seguintes não são recomendadas),
-  // seguida da bateria final de erros.
+  // Sequência do Modo Leitura: no passo n vêm a teoria do bloco n e as baterias 1ª do bloco n, 2ª do n-1 e 3ª do n-3;
+  // nos passos pares (e no último), a bateria de erros do par. A sequência termina na linha do último bloco.
   var ATRASO_BATERIA = [0, 1, 3];
 
   // ---------- Modo Leitura com as questões do próprio PDF ----------
-  // No passo n: teoria do bloco n, questões ímpares do bloco n e pares do bloco n-1. Logo depois das pares do 4º bloco
-  // de cada grupo (1–4, 5–8…), as questões erradas desse grupo. Depois da última teoria: pares do último bloco e as
-  // erradas do grupo que sobrou. O TEC só entra no Modo Revisão.
-  var GRUPO_ERRADAS_PDF = 4;
+  // No passo n: teoria do bloco n, questões ímpares do bloco n e pares do bloco n-1. Nos passos pares (e no último),
+  // as questões erradas dos 2 blocos (ou só do último, se ele ficar sozinho). Termina na linha do último bloco.
+  // O TEC só entra no Modo Revisão.
+  var GRUPO_ERRADAS_PDF = 2;
   function questoesPdf(disciplinaId) { var d = disciplina(disciplinaId); return !!(d && d.questoes === 'pdf'); }
   // Linhas de sessão com questões do PDF, por etapa: { chave: { feitas, acertos, erros, ultimo } }.
   function lancamentosPdf() {
@@ -881,8 +871,8 @@ var Dados = (function () {
       return { tipo: 'pdf', parte: parte, passo: passo, indice: i, bloco: b, blocos: [b], chave: chave,
         feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l };
     }
-    function erradas(passo, ate) {
-      var de = Math.floor((ate - 1) / GRUPO_ERRADAS_PDF) * GRUPO_ERRADAS_PDF + 1, bs = blocos.slice(de - 1, ate);
+    function erradas(passo, ate, todos) {
+      var de = todos ? 1 : Math.floor((ate - 1) / GRUPO_ERRADAS_PDF) * GRUPO_ERRADAS_PDF + 1, bs = blocos.slice(de - 1, ate);
       var chave = 'erradas|' + bs.map(function (b) { return b.id; }).join(','), l = lanc[chave];
       var origem = [], qtd = 0;
       bs.forEach(function (b) { ['impares', 'pares'].forEach(function (p) { var x = lanc[p + '|' + b.id]; origem.push(!!x); if (x) qtd += x.erros; }); });
@@ -891,23 +881,20 @@ var Dados = (function () {
       return { tipo: 'pdf', parte: 'erradas', passo: passo, indice: ate, bloco: bs[bs.length - 1], blocos: bs, chave: chave, qtd: qtd,
         feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l || semErros, semErros: semErros };
     }
+    // Termina na linha do último bloco: as pares do último bloco não entram (voltam no Modo Revisão).
     for (var n = 1; n <= N; n++) {
       itens.push({ tipo: 'teoria', passo: n, indice: n, bloco: blocos[n - 1], topicos: progresso[n - 1].topicos, aulas: progresso[n - 1].aulas, concluido: progresso[n - 1].teoriaConcluida });
       itens.push(etapa('impares', n, n));
-      if (n > 1) {
-        itens.push(etapa('pares', n, n - 1));
-        if ((n - 1) % GRUPO_ERRADAS_PDF === 0) itens.push(erradas(n, n - 1));
-      }
-    }
-    if (N) {
-      itens.push(etapa('pares', N + 1, N));
-      itens.push(erradas(N + 1, N));
+      if (n > 1) itens.push(etapa('pares', n, n - 1));
+      if (n % GRUPO_ERRADAS_PDF === 0 || n === N) itens.push(erradas(n, n));
     }
     var anot = itemAnotacoes(disciplinaId, itens, semAnotacoes);
     if (anot) itens.push(anot);
+    // Último bloco do Modo Leitura: as erradas de todos os blocos (com 3 blocos ou mais; com 1 ou 2 repetiria a do grupo).
+    if (N > GRUPO_ERRADAS_PDF && !errosTodosDispensado(disciplinaId)) itens.push(erradas(N, N, true));
     var pendentes = itens.filter(function (it) { return !it.concluido; });
     return {
-      blocos: N, numBaterias: 0, questoesPdf: true, totalPassos: N ? N + 1 : 0, gruposErros: { normais: [], final: null },
+      blocos: N, numBaterias: 0, questoesPdf: true, totalPassos: N, gruposErros: { normais: [], final: null },
       itens: itens, pendentes: pendentes, progresso: progresso, concluido: N > 0 && !pendentes.length
     };
   }
@@ -936,13 +923,22 @@ var Dados = (function () {
     }); });
     return { tipo: 'anotacoes', passo: itens[itens.length - 1].passo, caderno: cad, feitas: feitas, ultimo: fim, concluido: !!fim };
   }
-  // Uma vez por matéria: quem já tinha concluído o Modo Leitura não ganha a meta nova.
+  // Uma vez por matéria: quem já tinha concluído o Modo Leitura não ganha as metas novas (questões com anotações;
+  // desde dez/2026, também o caderno de erros de todos os blocos) e não volta para o Modo Leitura por causa delas.
+  var semErrosTodos = false; // só durante a verificação abaixo
+  function errosTodosDispensado(disciplinaId) { var d = disciplina(disciplinaId); return semErrosTodos || !!(d && d.errosTodos === 'dispensada'); }
   function dispensarAnotacoesAntigas() {
     var mudou = false;
     db.disciplinas.forEach(function (d) {
       if (d.anotacoesVisto) return;
       d.anotacoesVisto = true; mudou = true;
       if (planoTeoria(d.id, true).concluido) d.anotacoes = 'dispensada';
+    });
+    db.disciplinas.forEach(function (d) {
+      if (d.errosTodosVisto) return;
+      d.errosTodosVisto = true; mudou = true;
+      semErrosTodos = true;
+      try { if (planoTeoria(d.id).concluido) d.errosTodos = 'dispensada'; } finally { semErrosTodos = false; }
     });
     return mudou;
   }
@@ -964,7 +960,20 @@ var Dados = (function () {
         caderno: cad, baterias: cad ? bateriasCaderno(cad, nb) : null
       };
     });
-    for (var passo = 1; passo <= N + atrasos[atrasos.length - 1]; passo++) {
+    function itemErros(par, passo) {
+      var cad = cadernoDoPar(disciplinaId, par.par);
+      var st = cad ? statsCaderno(cad.id) : null;
+      return {
+        tipo: 'erros', passo: passo, par: par, caderno: cad,
+        feitas: st ? Math.min(st.feitas, st.total) : 0, qtd: cad ? cad.totalQuestoes || 0 : 0,
+        concluido: !!(st && st.completo)
+      };
+    }
+    var grupos = gruposDeErros(disciplinaId);
+    // O processo termina na linha do último bloco: só os passos 1..N. As baterias que cairiam depois não entram
+    // (as questões delas voltam no Modo Revisão). A bateria de erros de cada par fecha a linha do 2º bloco do par
+    // (ou do último bloco, quando ele fica sozinho num par ímpar).
+    for (var passo = 1; passo <= N; passo++) {
       if (passo <= N) {
         var pb = progresso[passo - 1];
         // Antes de iniciar um novo bloco (do 2º em diante), uma rodada das favoritadas de dúvida. Se a teoria do bloco já
@@ -991,36 +1000,17 @@ var Dados = (function () {
           caderno: p.caderno, bateria: bat, concluido: !!(bat && bat.concluida)
         });
       });
+      // Erros do par: no fim da linha do 2º bloco do par (ex.: linha 2 = T02, 1ª do B02, 2ª do B01, erros B01 e B02).
+      // Fica pronta quando o caderno de erros é todo resolvido. No Pós-Edital não há bateria de erros.
+      if (grupos.normais.length && (passo % 2 === 0 || passo === N)) {
+        var par = grupos.normais[Math.ceil(passo / 2) - 1];
+        if (par) itens.push(itemErros(par, passo));
+      }
     }
-    // Termina na 2ª bateria do último bloco.
-    var fim = -1;
-    itens.forEach(function (it, i) { if (it.tipo === 'bateria' && it.indice === N && it.numero === 2) fim = i; });
-    if (fim >= 0) itens = itens.slice(0, fim + 1);
-
-    function itemErros(par, passo) {
-      var cad = cadernoDoPar(disciplinaId, par.par);
-      var st = cad ? statsCaderno(cad.id) : null;
-      return {
-        tipo: 'erros', passo: passo, par: par, caderno: cad,
-        feitas: st ? Math.min(st.feitas, st.total) : 0, qtd: cad ? cad.totalQuestoes || 0 : 0,
-        concluido: !!(st && st.completo)
-      };
-    }
-    // Bateria de erros de cada par: logo depois da última bateria do segundo bloco do par
-    // (que é sempre a última dos dois a acontecer). Fica pronta quando o caderno de erros é todo resolvido.
-    var grupos = gruposDeErros(disciplinaId);
-    grupos.normais.map(function (par) {
-      var ultimo = blocos.indexOf(par.blocos[par.blocos.length - 1]) + 1;
-      var pos = -1;
-      itens.forEach(function (it, i) { if (it.tipo === 'bateria' && it.indice === ultimo && it.numero === nb) pos = i; });
-      return { pos: pos, item: itemErros(par, pos >= 0 ? itens[pos].passo : 0) };
-    }).sort(function (a, b) { return b.pos - a.pos; }).forEach(function (x) {
-      if (x.pos >= 0) itens.splice(x.pos + 1, 0, x.item);
-    });
-    // Erros que sobraram: uma única bateria no fim.
-    if (grupos.final && itens.length) itens.push(itemErros(grupos.final, itens[itens.length - 1].passo));
     var anot = itemAnotacoes(disciplinaId, itens, semAnotacoes);
     if (anot) itens.push(anot);
+    // Último bloco do Modo Leitura: o caderno de erros de todos os blocos.
+    if (grupos.final && N && !errosTodosDispensado(disciplinaId)) itens.push(itemErros(grupos.final, N));
 
     var pendentes = itens.filter(function (it) { return !it.concluido; });
     return {
