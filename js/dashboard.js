@@ -458,6 +458,11 @@ var Dashboard = (function () {
     // tempo da meta. Com o cronômetro da meta, um aviso toca aos 10 min (Sessao: contexto.ankiAntes).
     var ankiAntes = !!(op && op.tipo === 'questoes' && atual.tipo !== 'favoritas');
     if (ankiAntes) op.ankiAntes = true;
+    // Erros de todos os blocos (fim do Modo Leitura) e favoritadas: aproveitar as questões para aprimorar o resumo.
+    var todosOsErros = (atual.tipo === 'erros' && atual.par && (atual.par.final || atual.par.blocos.length === plano.blocos)) ||
+      (atual.tipo === 'pdf' && atual.parte === 'erradas' && atual.blocos.length === plano.blocos);
+    var resumoAviso = todosOsErros ? avisoResumo(d, 'Estas são as questões que você errou em todo o Modo Leitura: o melhor material para completar o resumo antes do Modo Revisão.')
+      : atual.tipo === 'favoritas' ? avisoResumo(d, 'As dúvidas mostram o que o resumo ainda não explica bem.') : null;
     return comMeta(op, d, el('div', { class: 'recomendacao rec-' + corEtapa(atual) }, [
       el('div', { class: 'rec-topo' }, [
         UI.icone(atual.tipo === 'teoria' ? 'lista' : 'caderno2'),
@@ -469,6 +474,7 @@ var Dashboard = (function () {
           UI.icone('cartas'),
           el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' do assunto do bloco. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.'])
         ]) : null,
+        resumoAviso,
         detalhe
       ]),
       acao && [].concat(acao).some(Boolean) ? el('div', { class: 'rec-rodape' }, acao) : null,
@@ -478,6 +484,18 @@ var Dashboard = (function () {
       ]),
       el('div', { class: 'rec-progresso data-fraca', text: feitas + ' de ' + plano.itens.length + ' etapas concluídas · ' + (plano.questoesPdf ? 'questões do PDF (o TEC entra no Modo Revisão)' : plano.numBaterias + ' baterias por bloco') })
     ]));
+  }
+
+  // Quadro "Aproveite para aprimorar o resumo" (erros de todos os blocos e favoritadas), com o atalho para o resumo.
+  function avisoResumo(d, porque) {
+    return el('div', { class: 'resumo-aviso' }, [
+      UI.icone('lapis'),
+      el('div', null, [
+        el('strong', { text: 'Aproveite para aprimorar o resumo.' }),
+        ' A cada questão errada ou com dúvida, registre no resumo de ' + d.nome + ' o ponto que causou o erro (regra, exceção, pegadinha). ' + porque,
+        el('div', null, el('a', { class: 'btn btn-secundario resumo-aviso-btn', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir o resumo de ' + d.nome]))
+      ])
+    ]);
   }
 
   // A recomendação guarda o que o botão "Lançar meta" deve abrir (null: falta cadastrar algo antes).
@@ -531,6 +549,7 @@ var Dashboard = (function () {
           linkQuestoes(d, 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"'), '.']);
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
+          avisoResumo(d, etapa === 'duvidas' ? 'As dúvidas mostram o que o resumo ainda não explica bem.' : 'Os erros repetidos mostram o que o resumo precisa reforçar.'),
           el('div', { class: 'rec-bateria-linha' }, [linkCaderno(f), el('span', { class: 'rec-faltam', text: 'Resolva todas as questões do caderno' })]),
           el('p', { class: 'data-fraca', text: 'Ao lançar a sessão, marque "Finalizei este caderno" quando terminar. Até lá, ele continua sendo recomendado.' })
         ]);

@@ -2266,3 +2266,12 @@ html.tema-escuro .modal-fundo { background: rgba(4, 7, 14, .65); }
 .aviso-anki { display: flex; gap: 12px; align-items: flex-start; }
 .aviso-anki > .icone { width: 26px; height: 26px; color: var(--verde); flex-shrink: 0; }
 .aviso-anki strong { display: block; font-size: 15px; margin-bottom: 4px; }
+
+/* ---------- Aproveitar as questões para aprimorar o resumo (erros de todos os blocos e favoritadas) ---------- */
+.resumo-aviso { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--roxo-claro); border: 1px solid var(--roxo-borda); color: var(--texto); font-size: 13px; line-height: 1.5; }
+.resumo-aviso > .icone { width: 18px; height: 18px; color: var(--roxo-texto); margin-top: 1px; flex-shrink: 0; }
+.resumo-aviso strong { color: var(--roxo-texto); }
+.resumo-aviso-btn { margin-top: 8px; padding: 6px 10px; font-size: 12.5px; }
+.resumo-aviso-btn .icone { width: 15px; height: 15px; }
+.resumo-aviso .resumo-aviso-btn { color: var(--roxo-texto); border-color: var(--roxo-borda); background: var(--superficie); }
+.resumo-aviso .resumo-aviso-btn:hover { background: var(--roxo-claro); }

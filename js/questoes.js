@@ -238,8 +238,8 @@ var Questoes = (function () {
     if (semPar.length) avisos.push('Cadernos sem blocos definidos: ' + semPar.map(function (c) { return c.nome; }).join(', ') + ' (escolha na engrenagem).');
     return el('div', { class: 'pasta-teoria-info' }, [
       el('p', { class: 'data-fraca', text: 'Um caderno de erros por bateria de erros (' + cadernos.length + ' de ' + total + '): blocos 1 e 2, 3 e 4, e assim por diante, ' +
-        'cada um no fim da linha do 2º bloco do par (ou do último bloco, se ele ficar sozinho)' +
-        (g.final ? '; e, por último, um caderno com os erros de todos os blocos (' + Dados.nomePar(g.final) + ')' : '') + '. Cada bateria fica concluída quando todas as questões do caderno forem lançadas.' }),
+        'cada um no fim da linha do 2º bloco do par' +
+        (g.final ? '; na linha do último bloco, um caderno com os erros de todos os blocos (' + Dados.nomePar(g.final) + '), que fecha o Modo Leitura' : '') + '. Cada bateria fica concluída quando todas as questões do caderno forem lançadas.' }),
       avisos.length ? el('ul', { class: 'pasta-teoria-avisos' }, avisos.map(function (a) { return el('li', null, [UI.icone('alerta'), el('span', { text: a })]); })) : null
     ]);
   }

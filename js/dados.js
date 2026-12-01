@@ -735,7 +735,8 @@ var Dados = (function () {
     if (posEdital(disciplinaId)) return { normais: [], final: null };
     var pares = paresDeBlocos(disciplinaId);
     var final = pares.length >= 2 && !errosTodosDispensado(disciplinaId) ? { par: 'final', final: true, todos: true, pares: pares, blocos: blocosDe(disciplinaId) } : null;
-    return { normais: pares, final: final };
+    // Com o caderno de todos os blocos, o último par não tem bateria própria (a última linha usa o de todos).
+    return { normais: final ? pares.slice(0, -1) : pares, final: final };
   }
 
   // O par (ou a bateria final) a que um caderno de erros pertence.
@@ -882,16 +883,18 @@ var Dados = (function () {
         feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l || semErros, semErros: semErros };
     }
     // Termina na linha do último bloco: as pares do último bloco não entram (voltam no Modo Revisão).
+    // Última linha: teoria e ímpares do último bloco e as erradas de todos os blocos (com 1 ou 2 blocos, as do grupo).
     for (var n = 1; n <= N; n++) {
       itens.push({ tipo: 'teoria', passo: n, indice: n, bloco: blocos[n - 1], topicos: progresso[n - 1].topicos, aulas: progresso[n - 1].aulas, concluido: progresso[n - 1].teoriaConcluida });
       itens.push(etapa('impares', n, n));
+      if (n === N) {
+        if (N > GRUPO_ERRADAS_PDF) { if (!errosTodosDispensado(disciplinaId)) itens.push(erradas(N, N, true)); }
+        else itens.push(erradas(n, n));
+        continue;
+      }
       if (n > 1) itens.push(etapa('pares', n, n - 1));
-      if (n % GRUPO_ERRADAS_PDF === 0 || n === N) itens.push(erradas(n, n));
+      if (n % GRUPO_ERRADAS_PDF === 0) itens.push(erradas(n, n));
     }
-    var anot = itemAnotacoes(disciplinaId, itens, semAnotacoes);
-    if (anot) itens.push(anot);
-    // Último bloco do Modo Leitura: as erradas de todos os blocos (com 3 blocos ou mais; com 1 ou 2 repetiria a do grupo).
-    if (N > GRUPO_ERRADAS_PDF && !errosTodosDispensado(disciplinaId)) itens.push(erradas(N, N, true));
     var pendentes = itens.filter(function (it) { return !it.concluido; });
     return {
       blocos: N, numBaterias: 0, questoesPdf: true, totalPassos: N, gruposErros: { normais: [], final: null },
@@ -990,9 +993,11 @@ var Dados = (function () {
         });
         itens.push({ tipo: 'teoria', passo: passo, indice: passo, bloco: pb.bloco, topicos: pb.topicos, aulas: pb.aulas, concluido: pb.teoriaConcluida });
       }
+      var ultima = passo === N;
       atrasos.forEach(function (atraso, k) {
         var i = passo - atraso;
         if (i < 1 || i > N) return;
+        if (ultima && k > 0) return; // última linha: só a 1ª bateria do último bloco
         var p = progresso[i - 1];
         var bat = p.baterias ? p.baterias[k] : null;
         itens.push({
@@ -1002,15 +1007,18 @@ var Dados = (function () {
       });
       // Erros do par: no fim da linha do 2º bloco do par (ex.: linha 2 = T02, 1ª do B02, 2ª do B01, erros B01 e B02).
       // Fica pronta quando o caderno de erros é todo resolvido. No Pós-Edital não há bateria de erros.
-      if (grupos.normais.length && (passo % 2 === 0 || passo === N)) {
-        var par = grupos.normais[Math.ceil(passo / 2) - 1];
+      // Na última linha, no lugar dos erros do último par, o caderno de erros de todos os blocos (com 1 ou 2 blocos,
+      // o par já é "todos os blocos").
+      if (!grupos.normais.length) continue;
+      if (ultima) {
+        if (grupos.final) { if (!errosTodosDispensado(disciplinaId)) itens.push(itemErros(grupos.final, passo)); }
+        else if (grupos.normais.length === 1) itens.push(itemErros(grupos.normais[0], passo));
+      } else if (passo % 2 === 0) {
+        var par = grupos.normais[passo / 2 - 1];
         if (par) itens.push(itemErros(par, passo));
       }
     }
-    var anot = itemAnotacoes(disciplinaId, itens, semAnotacoes);
-    if (anot) itens.push(anot);
-    // Último bloco do Modo Leitura: o caderno de erros de todos os blocos.
-    if (grupos.final && N && !errosTodosDispensado(disciplinaId)) itens.push(itemErros(grupos.final, N));
+    // As questões com anotações saíram do Modo Leitura (dez/2026): o caderno de erros de todos os blocos é o fim.
 
     var pendentes = itens.filter(function (it) { return !it.concluido; });
     return {
