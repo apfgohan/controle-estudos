@@ -2528,3 +2528,8 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .ak-bl-vazios { padding: 8px 0 8px 26px; font-size: 12.5px; color: var(--texto-3); }
 .ak-acervo-linhas { margin-top: 4px; }
 @media (max-width: 600px) { .ak-bl, .ak-bl-vazios { padding-left: 4px; } }
+/* Modo Revisão (dez/2026): cadernos criados pelo programa, ainda sem link do TEC */
+.rec-sem-link { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn.btn-colar-link { padding: 4px 10px; font-size: 12.5px; }
+.btn.btn-colar-link .icone { width: 14px; height: 14px; }
+.fracos-meta-link { margin-top: 4px; }

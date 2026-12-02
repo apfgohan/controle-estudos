@@ -531,64 +531,98 @@ var Dashboard = (function () {
   // ---------- Recomendação do Modo Revisão ----------
   // Ciclo: caderno de simulado → favoritadas (dúvidas, depois erradas 2x+) → pontos fracos → próximo simulado.
   // plano.simulado já é o caderno da vez (ou o próximo, quando a etapa atual é favoritadas ou fracos).
-  function textoEtapaRevisao(etapa, plano) {
+  function textoEtapaRevisao(etapa, plano, meta) {
     if (etapa === 'simulado') {
-      var c = plano.simulado;
-      return c ?'Resolver o caderno de simulado "' + c.nome + '"' : 'Resolver um novo caderno de simulado';
+      var cs = plano.simuladosMeta || [], c = cs[0];
+      if (plano.sistemaSimulado === 'prova') {
+        if (!cs.length) return 'Cadastrar provas para o simulado (pelo menos ' + plano.minimoSimulado + ' questões)';
+        return cs.length === 1 ? 'Resolver a prova "' + c.nome + '"' : 'Resolver ' + cs.length + ' provas de simulado (' + plano.simuladosMetaTotal + ' questões)';
+      }
+      var t = Dados.tipoSimulado(c ? c.tipoSimulado : plano.tipoSimulado);
+      return (c ? 'Resolver o simulado "' + c.nome + '"' : 'Cadastrar e resolver um simulado de ' + plano.minimoSimulado + ' questões') + (t ? ' · ' + t[1] : '');
     }
-    if (etapa === 'duvidas') return 'Resolver as questões favoritadas em que fiquei em dúvida';
-    if (etapa === 'erros2x') return 'Resolver as questões favoritadas que errei 2x ou mais';
-    if (etapa === 'resumo') return 'Ler o resumo da matéria';
+    if (etapa === 'duvidas') return 'Resolver as favoritadas em que fiquei em dúvida' + (meta ? ' (meta ' + meta + ' de ' + Dados.METAS_FAVORITAS.duvidas + ')' : '');
+    if (etapa === 'erros2x') return 'Resolver as favoritadas que errei 2x ou mais';
+    if (etapa === 'resumo') return 'Ler e complementar o resumo da matéria';
     return 'Revisar os 3 assuntos em que estou mais fraco';
   }
 
   function linkQuestoes(d, texto) { return el('a', { href: '#/questoes/' + d.id, text: texto }); }
 
+  // Caderno com o link do TEC; sem link, o botão para colar (os cadernos criados pelo programa nascem sem link).
+  function cadernoComLink(c, semNome) {
+    if (c.link && semNome) return el('a', { class: 'btn btn-secundario btn-colar-link', href: c.link, target: '_blank', rel: 'noopener noreferrer' }, [UI.icone('externo'), 'Abrir o caderno no TEC']);
+    if (c.link) return linkCaderno(c);
+    return el('span', { class: 'rec-sem-link' }, [semNome ? null : el('span', { class: 'rec-caderno', text: c.nome }),
+      el('button', { type: 'button', class: 'btn btn-secundario btn-colar-link', onclick: function () { colarLink(c); } }, [UI.icone('link'), 'Colar link do TEC'])]);
+  }
+  function colarLink(c) {
+    var campo = el('input', { type: 'text', inputmode: 'url', placeholder: 'https://www.tecconcursos.com.br/...', value: c.link || '' });
+    UI.modal('Link do caderno no TEC', [
+      el('p', { class: 'modal-desc', text: 'Monte no TecConcursos o caderno "' + c.nome + '" e cole aqui o endereço dele.' }),
+      UI.campo('Link', campo)
+    ], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: 'Salvar', classe: 'btn-primario', acao: function () {
+        if (!campo.value.trim()) { campo.focus(); return false; }
+        Dados.atualizarCaderno(c.id, { link: campo.value });
+        App.atualizar(); UI.aviso('Link salvo');
+      } }
+    ], { icone: 'link' });
+  }
+
   function recomendacaoRevisao(d) {
     var plano = Dados.planoRevisao(d.id);
-    var etapa = plano.etapa, detalhe, acao, op = null;
+    var etapa = plano.etapa, detalhe, acao, op = null, metaAtual = null;
 
     if (etapa === 'simulado') {
-      var c = plano.simulado;
-      if (!c) {
-        detalhe = el('p', { class: 'data-fraca' }, [plano.simulados.length ? 'Todos os cadernos de simulado já foram resolvidos. ' : 'Ainda não há cadernos de simulado. ',
-          linkQuestoes(d, 'Cadastre um novo na pasta "' + Dados.NOME_PASTA_SIMULADO + '"'), ' (de preferência com questões de todos os assuntos).']);
-      } else if (!c.totalQuestoes) {
-        detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões do caderno "' + c.nome + '" ', linkQuestoes(d, 'em Questões'), '.']);
+      var cs = plano.simuladosMeta, porProva = plano.sistemaSimulado === 'prova', tipo = Dados.tipoSimulado(plano.tipoSimulado);
+      if (!cs.length) {
+        detalhe = el('p', { class: 'data-fraca' }, [plano.simulados.length ? 'Todos os cadernos de simulado cadastrados já foram resolvidos. ' : 'Ainda não há cadernos de simulado. ',
+          linkQuestoes(d, 'Cadastre ' + (porProva ? 'as próximas provas' : 'o próximo') + ' na pasta "' + Dados.NOME_PASTA_SIMULADO + '"'),
+          porProva ? ' (um caderno por prova, somando pelo menos ' + plano.minimoSimulado + ' questões).' : ' (' + plano.minimoSimulado + ' questões' + (tipo ? ', ' + tipo[2] : '') + ').']);
+      } else if (cs.some(function (c) { return !c.totalQuestoes; })) {
+        detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões de ' + cs.filter(function (c) { return !c.totalQuestoes; }).map(function (c) { return '"' + c.nome + '"'; }).join(', ') + ' ', linkQuestoes(d, 'em Questões'), '.']);
       } else {
-        detalhe = el('div', { class: 'rec-bateria' }, [
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(c), el('span', { class: 'rec-faltam', text: textoFaltam(plano.simuladoFeitas, c.totalQuestoes, 'deste caderno') })]),
-          plano.simuladoFeitas ? UI.barra(plano.simuladoFeitas / c.totalQuestoes * 100) : null,
-          plano.somaSimulado || c.totalQuestoes < plano.minimoSimulado
-            ? el('p', { class: 'data-fraca', text: 'Nesta volta: ' + plano.somaSimulado + ' de no mínimo ' + plano.minimoSimulado + ' questões de simulado concluídas' +
-                (plano.somaSimulado + c.totalQuestoes < plano.minimoSimulado ? '. Depois deste caderno ainda virá outro simulado.' : '.') })
-            : null
-        ]);
-        op = { tipo: 'questoes', cadernoIds: [c.id] };
+        var falta = plano.minimoSimulado - plano.somaSimulado;
+        detalhe = el('div', { class: 'rec-bateria' }, cs.map(function (c) {
+          var f = plano.feitasDe(c);
+          return el('div', null, [
+            el('div', { class: 'rec-bateria-linha' }, [cadernoComLink(c), el('span', { class: 'rec-faltam', text: textoFaltam(f, c.totalQuestoes, porProva ? 'desta prova' : 'deste caderno') })]),
+            f ? UI.barra(f / c.totalQuestoes * 100) : null
+          ]);
+        }).concat([
+          !porProva && tipo ? el('p', { class: 'data-fraca', text: 'Área da vez: ' + tipo[1] + ' (' + tipo[2] + '). A fila vai da Área Fiscal para Fiscal e Controle e por fim Todas as áreas.' }) : null,
+          porProva && plano.simuladosMetaTotal < falta ? el('p', { class: 'data-fraca' }, ['As provas cadastradas somam ' + plano.simuladosMetaTotal + ' de ' + falta + ' questões: ', linkQuestoes(d, 'cadastre mais provas'), '.']) : null,
+          plano.somaSimulado ? el('p', { class: 'data-fraca', text: 'Nesta volta: ' + plano.somaSimulado + ' de no mínimo ' + plano.minimoSimulado + ' questões de simulado concluídas.' }) : null
+        ]));
+        op = { tipo: 'questoes', cadernoIds: cs.map(function (c) { return c.id; }) };
       }
     } else if (etapa === 'duvidas' || etapa === 'erros2x') {
       var f = plano.favoritas[etapa];
+      metaAtual = plano.metasFav + 1;
       if (!f) {
         detalhe = el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[etapa].toLowerCase() + '. ',
           linkQuestoes(d, 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"'), '.']);
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
           avisoResumo(d, etapa === 'duvidas' ? 'As dúvidas mostram o que o resumo ainda não explica bem.' : 'Os erros repetidos mostram o que o resumo precisa reforçar.'),
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(f), el('span', { class: 'rec-faltam', text: 'Resolva todas as questões do caderno' })]),
-          el('p', { class: 'data-fraca', text: 'Ao lançar a sessão, marque "Finalizei este caderno" quando terminar. Até lá, ele continua sendo recomendado.' })
+          el('div', { class: 'rec-bateria-linha' }, [cadernoComLink(f), el('span', { class: 'rec-faltam', text: 'Meta ' + metaAtual + ' de ' + plano.metasFavMeta })]),
+          el('p', { class: 'data-fraca', text: 'O caderno muda o tempo todo (entram e saem questões): resolva o que houver nele nesta meta, não precisa terminá-lo. Cada sessão lançada com ele conta 1 meta.' })
         ]);
         op = { tipo: 'questoes', cadernoIds: [f.id] };
       }
     } else if (etapa === 'resumo') {
-      // Leitura do resumo feito no programa, antes do próximo simulado.
+      // Ler e complementar o resumo do programa com as questões comentadas do Caderno de Resumo (TEC).
+      var cr = plano.cadernoResumo;
       detalhe = el('div', { class: 'rec-bateria' }, [
         el('div', { class: 'rec-bateria-linha' }, [el('a', { class: 'btn btn-ler', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir o resumo']),
-          el('span', { class: 'rec-faltam', text: 'Leia o resumo antes do próximo simulado' })]),
-        el('p', { class: 'data-fraca', text: 'Ao lançar a meta, a etapa fica concluída.' })
+          cr ? cadernoComLink(cr) : null]),
+        el('p', { class: 'data-fraca', text: 'Leia o resumo e complemente-o com o que ficou guardado no Caderno de Resumo do TEC (questões feitas antes, com os seus comentários). O objetivo não é resolver as questões dele, e sim levar os pontos para o resumo. Ao lançar a meta, a etapa fica concluída.' })
       ]);
       op = { tipo: 'teoria', resumo: true };
     } else {
-      // Os 3 assuntos da meta: um caderno do TEC (10 a 15 questões) para cada; a meta volta até os 3 terminarem.
+      // Os 3 assuntos da meta: um caderno do TEC (10 a 15 questões) para cada, criado pelo programa (falta só o link).
       var trio = plano.trio || [];
       var feitos = trio.filter(function (a) { return a.concluido; }).length;
       function pct1(v) { return UI.fmtPct(Math.round(v * 10) / 10); }
@@ -603,30 +637,26 @@ var Dashboard = (function () {
               a.relevancia != null ? el('span', { text: 'incidência ' + pct1(a.relevancia) }) : null,
               a.questoes ? el('span', { text: a.questoes + ' lançadas' }) : null,
               el('span', { class: a.concluido ? 'txt-ok' : '', text: a.concluido ? 'caderno terminado' : 'caderno pendente' })
-            ])
+            ]),
+            a.caderno && !a.concluido ? el('div', { class: 'fracos-meta-link' }, cadernoComLink(a.caderno, true)) : null
           ]);
         })),
-        el('p', { class: 'data-fraca', text: 'No TEC, monte um caderno de 10 a 15 questões de cada assunto. Ao lançar, marque "Terminei o caderno" no assunto concluído; a meta volta até os 3 terminarem.' }),
+        el('p', { class: 'data-fraca', text: 'Os cadernos já estão criados na pasta "' + Dados.NOME_PASTA_FRACOS + '": monte no TEC um caderno de 10 a 15 questões de cada assunto e cole o link. Ao lançar, marque "Terminei o caderno" no assunto concluído; a meta volta até os 3 terminarem.' }),
         trio.length ? el('span', { class: 'rec-faltam', text: feitos + ' de ' + trio.length + ' cadernos terminados' }) : null,
         trio.length ? UI.barra(feitos / trio.length * 100) : null
       ]);
       op = { tipo: 'revisao' };
     }
 
-    var SEGUINTE = { simulado: 'duvidas', duvidas: 'erros2x', erros2x: 'fracos', fracos: 'resumo', resumo: 'simulado' };
-    var depois = SEGUINTE[etapa];
-    if (depois === 'fracos' && !plano.fracos.length) depois = 'resumo'; // sem pontos fracos, a etapa é pulada
-    // Simulados da volta somando menos de 50 questões: o próximo também é simulado.
-    var textoDepois;
-    if (etapa === 'simulado' && plano.simulado && plano.somaSimulado + (plano.simulado.totalQuestoes || 0) < plano.minimoSimulado) {
-      var prox = plano.simulados[plano.simuladosConcluidos + 1];
-      textoDepois = prox ? 'Resolver o caderno de simulado "' + prox.nome + '"' : 'Resolver mais um caderno de simulado (cadastre um novo)';
-    } else {
-      textoDepois = textoEtapaRevisao(depois, plano);
-    }
+    // Em seguida: a 2ª meta de dúvidas, ou a próxima etapa da volta.
+    var prox = plano.faltam[1] || null;
+    var textoDepois = !prox ? textoEtapaRevisao('simulado', plano)
+      : prox.tipo === 'simulado' ? (prox.caderno ? 'Resolver o simulado "' + prox.caderno.nome + '"' : 'Resolver mais um simulado (cadastre um novo)')
+      : textoEtapaRevisao(prox.tipo, plano, prox.tipo === 'duvidas' ? prox.meta : null);
+    if (etapa === 'resumo') textoDepois = 'Nova volta: ' + textoEtapaRevisao('simulado', plano).replace(/^R/, 'r').replace(/^C/, 'c');
     return comMeta(op, d, el('div', { class: 'recomendacao rec-revisao rec-' + (etapa === 'simulado' ? 'simulado' : etapa === 'fracos' ? 'erros' : etapa === 'resumo' ? 'resumo' : 'favoritas') }, [
       el('div', { class: 'rec-topo' }, [UI.icone(etapa === 'fracos' ? 'alerta' : etapa === 'resumo' ? 'livro' : 'caderno2'), el('span', { class: 'rec-rotulo', text: 'Recomendação' })]),
-      el('div', { class: 'rec-principal' }, [el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano) }), detalhe]),
+      el('div', { class: 'rec-principal' }, [el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano, etapa === 'duvidas' ? metaAtual : null) }), detalhe]),
       acao && [].concat(acao).some(Boolean) ? el('div', { class: 'rec-rodape' }, acao) : null,
       el('div', { class: 'rec-depois' }, [
         el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
@@ -713,11 +743,12 @@ var Dashboard = (function () {
       cor = 'simulado';
       nome = 'Simulado';
       var c = e.caderno;
-      sub = !c ? 'Cadastrar novo' : (e.feitas && c.totalQuestoes ? e.feitas + '/' + c.totalQuestoes + ' · ' : '') + c.nome;
+      if (e.porProva && e.cadernos && e.cadernos.length > 1) sub = (e.feitas ? e.feitas + '/' : '') + e.total + ' questões · ' + e.cadernos.length + ' provas';
+      else sub = !c ? 'Cadastrar novo' : (e.feitas && c.totalQuestoes ? e.feitas + '/' + c.totalQuestoes + ' · ' : '') + c.nome;
     } else if (e.tipo === 'resumo') {
       cor = 'resumo';
       nome = 'Resumo';
-      sub = estado === 'feita' && e.data ? 'Lido em ' + UI.fmtData(e.data) : 'Leitura do resumo';
+      sub = estado === 'feita' && e.data ? 'Feito em ' + UI.fmtData(e.data) : 'Ler e complementar';
     } else if (e.tipo === 'fracos') {
       cor = 'erros';
       nome = 'Pontos fracos';
@@ -725,7 +756,7 @@ var Dashboard = (function () {
         : e.progresso || 'Assuntos fracos';
     } else {
       nome = e.tipo === 'duvidas' ? 'Dúvidas' : 'Errei 2x+';
-      sub = e.caderno ? 'Favoritadas' : 'Cadastrar caderno';
+      sub = !e.caderno ? 'Cadastrar caderno' : e.meta && e.de > 1 ? 'Meta ' + e.meta + ' de ' + e.de : 'Favoritadas';
     }
     return el('div', { class: 'etapa etapa-' + cor + (estado ? ' ' + estado : '') }, [
       el('div', { class: 'etapa-nome' }, [estado === 'feita' ? UI.icone('check') : null, el('span', { text: nome })]),

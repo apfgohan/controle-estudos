@@ -226,6 +226,37 @@ var Dados = (function () {
     (d.incidencias || []).forEach(function (i) { if (!Array.isArray(i.assuntos)) i.assuntos = []; });
     if (migrar) { migrarParaTec(d); d.migracoes = Object.assign({}, d.migracoes, { tec1: true }); migrouAgora = true; }
     if (migrar2) { migrarParaAulas(d); d.migracoes = Object.assign({}, d.migracoes, { tec2: true }); migrouAgora = true; }
+    // Migração única (dez/2026, Modo Revisão novo): o caderno "Questões com anotações" passa a ser o Caderno de Resumo;
+    // Exatas com simulados de 30 questões e Português por prova (mínimo de 30 por meta). Dá para trocar na matéria.
+    if (!(d.migracoes && d.migracoes.revisao2)) {
+      [d].concat(Object.keys(d.espacos || {}).map(function (k) { return d.espacos[k]; }).filter(Boolean)).forEach(function (e) {
+        (e.cadernos || []).forEach(function (c) { if (c.grupo === 'anotacoes') c.nome = 'Caderno de Resumo'; });
+        (e.disciplinas || []).forEach(function (x) {
+          if (x.simulados) return;
+          var k = chaveNome(x.nome);
+          if (/exatas/.test(k)) x.simulados = { sistema: 'area', questoes: 30 };
+          else if (/portugu/.test(k)) x.simulados = { sistema: 'prova', questoes: 30 };
+        });
+      });
+      d.migracoes = Object.assign({}, d.migracoes, { revisao2: true });
+      migrouAgora = true;
+    }
+    // Migração única: a área dos simulados já cadastrados vem do nome ou do assunto ("[Área Fiscal]", "Fiscal e Controle", "Todas as áreas").
+    if (!(d.migracoes && d.migracoes.areaSimulado)) {
+      [d].concat(Object.keys(d.espacos || {}).map(function (k) { return d.espacos[k]; }).filter(Boolean)).forEach(function (e) {
+        var sims = {};
+        (e.pastas || []).forEach(function (p) { if (p.tipo === 'simulado') sims[p.id] = true; });
+        (e.cadernos || []).forEach(function (c) {
+          if (!sims[c.pastaId] || c.tipoSimulado) return;
+          var t = chaveNome((c.nome || '') + ' ' + (c.assunto || ''));
+          if (/controle/.test(t)) c.tipoSimulado = 'controle';
+          else if (/todas as areas|todas areas/.test(t)) c.tipoSimulado = 'todas';
+          else if (/area fiscal|areas? fiscal/.test(t)) c.tipoSimulado = 'fiscal';
+        });
+      });
+      d.migracoes = Object.assign({}, d.migracoes, { areaSimulado: true });
+      migrouAgora = true;
+    }
     if (!(d.migracoes && d.migracoes.ordemMaterias)) {
       migrarOrdemMaterias(d);
       Object.keys(d.espacos || {}).forEach(function (id) { if (d.espacos[id]) migrarOrdemMaterias(d.espacos[id]); });
@@ -285,7 +316,9 @@ var Dados = (function () {
   var NOME_PASTA_ERROS = 'Cadernos de Erros';
   var NOME_PASTA_SIMULADO = 'Cadernos de Simulado';
   var NOME_PASTA_FAVORITAS = 'Cadernos de Favoritadas';
-  var PASTAS_FIXAS = [['teoria', NOME_PASTA_TEORIA], ['erros', NOME_PASTA_ERROS], ['simulado', NOME_PASTA_SIMULADO], ['favoritas', NOME_PASTA_FAVORITAS]];
+  // Modo Revisão (dez/2026): um caderno por ponto fraco recomendado, criado pelo programa (só falta colar o link do TEC).
+  var NOME_PASTA_FRACOS = 'Cadernos de Pontos Fracos';
+  var PASTAS_FIXAS = [['teoria', NOME_PASTA_TEORIA], ['erros', NOME_PASTA_ERROS], ['simulado', NOME_PASTA_SIMULADO], ['favoritas', NOME_PASTA_FAVORITAS], ['fracos', NOME_PASTA_FRACOS]];
 
   function chaveNome(t) { return (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase(); }
   function nomeReservado(nome) {
@@ -440,6 +473,8 @@ var Dados = (function () {
     if (campos.modo != null) { if (campos.modo === 'revisao') d.modo = 'revisao'; else delete d.modo; }
     // questoes: 'pdf' = no Modo Leitura, as questões são as do próprio PDF (sem cadernos de teoria); 'tec' = cadernos do TEC.
     if (campos.questoes != null) { if (campos.questoes === 'pdf') d.questoes = 'pdf'; else delete d.questoes; }
+    // simulados do Modo Revisão: { sistema: 'area' | 'prova', questoes: mínimo por volta }
+    if (campos.simulados != null) d.simulados = { sistema: campos.simulados.sistema === 'prova' ? 'prova' : 'area', questoes: Math.max(1, Math.round(Number(campos.simulados.questoes) || 50)) };
     salvar();
   }
 
@@ -622,6 +657,7 @@ var Dados = (function () {
   function pastaErros(disciplinaId) { return pastaDoTipo(disciplinaId, 'erros'); }
   function pastaSimulado(disciplinaId) { return pastaDoTipo(disciplinaId, 'simulado'); }
   function pastaFavoritas(disciplinaId) { return pastaDoTipo(disciplinaId, 'favoritas'); }
+  function pastaFracos(disciplinaId) { return pastaDoTipo(disciplinaId, 'fracos'); }
 
   // Os nomes das pastas fixas são reservados (lança erro se repetido).
   function criarPasta(disciplinaId, nome) {
@@ -703,7 +739,12 @@ var Dados = (function () {
     if (!p || p.tipo !== 'teoria') { delete c.blocoId; delete c.baterias; }
     if (!p || p.tipo !== 'erros') delete c.par;
     if (!p || p.tipo !== 'favoritas') delete c.grupo;
+    if (!p || p.tipo !== 'simulado') delete c.tipoSimulado;
     if (!p) return;
+    // Simulado "por área": de qual área são as questões (a fila vai da Área Fiscal para Todas as áreas).
+    if (p.tipo === 'simulado' && campos.tipoSimulado !== undefined) {
+      if (TIPOS_SIMULADO.some(function (t) { return t[0] === campos.tipoSimulado; })) c.tipoSimulado = campos.tipoSimulado; else delete c.tipoSimulado;
+    }
     if (p.tipo === 'favoritas' && campos.grupo !== undefined) c.grupo = GRUPOS_FAVORITAS[campos.grupo] ? campos.grupo : null;
     if (p.tipo === 'teoria') {
       if (campos.blocoId !== undefined) c.blocoId = campos.blocoId || null;
@@ -1115,8 +1156,21 @@ var Dados = (function () {
     });
   }
 
-  // ---------- Modo Revisão: ciclo simulado → favoritadas (dúvidas, erradas 2x+) → pontos fracos ----------
-  var GRUPOS_FAVORITAS = { duvidas: 'Questões em que fiquei em dúvida', erros2x: 'Questões que errei 2x ou mais', anotacoes: 'Questões com anotações' };
+  // ---------- Modo Revisão: ciclo simulado → favoritadas (dúvidas, erradas 2x+) → pontos fracos → resumo ----------
+  // "anotacoes" virou o Caderno de Resumo (dez/2026): questões antigas com comentários, usadas para complementar o resumo.
+  var GRUPOS_FAVORITAS = { duvidas: 'Questões em que fiquei em dúvida', erros2x: 'Questões que errei 2x ou mais', anotacoes: 'Caderno de Resumo' };
+  // Regras novas do Modo Revisão, a partir desta data (as voltas anteriores seguem como foram feitas):
+  //  - favoritadas: 2 metas de dúvidas e 1 de erradas 2x+, cada sessão lançada com o caderno conta 1 meta;
+  //  - simulado por área (fila Área Fiscal → Fiscal e Controle → Todas) ou por prova (várias provas na mesma meta).
+  var ATIVACAO_REVISAO2 = '2026-12-02';
+  var METAS_FAVORITAS = { duvidas: 2, erros2x: 1 };
+  var TIPOS_SIMULADO = [['fiscal', 'Área Fiscal', 'somente questões da área fiscal'], ['controle', 'Fiscal e Controle', 'questões das áreas fiscal e de controle'], ['todas', 'Todas as áreas', 'questões de todas as áreas']];
+  function tipoSimulado(chave) { return TIPOS_SIMULADO.filter(function (t) { return t[0] === chave; })[0] || null; }
+  // Sistema de simulados da matéria: 'area' (cadernos de N questões por área) ou 'prova' (uma prova por caderno; a meta junta provas até N).
+  function simuladosDe(disciplinaId) {
+    var d = disciplina(disciplinaId), s = d && d.simulados;
+    return { sistema: s && s.sistema === 'prova' ? 'prova' : 'area', questoes: s && Number(s.questoes) > 0 ? Number(s.questoes) : SIMULADO_MINIMO };
+  }
   var ORDEM_FAVORITAS = ['duvidas', 'erros2x']; // rodadas do Modo Leitura e etapas do Modo Revisão
   // Todos os grupos de cadernos da pasta de favoritadas; "anotacoes" é a última meta do Modo Leitura.
   var GRUPOS_TODOS = ['duvidas', 'erros2x', 'anotacoes'];
@@ -1145,7 +1199,15 @@ var Dados = (function () {
   // Matéria sem pontos fracos nas Estatísticas pula a etapa de fracos.
   function planoRevisao(disciplinaId) {
     var ps = pastaSimulado(disciplinaId);
+    var cfg = simuladosDe(disciplinaId), minimo = cfg.questoes, porProva = cfg.sistema === 'prova';
     var simulados = ps ? cadernosDe(ps.id) : [];
+    var ORDEM_TIPO = { fiscal: 1, controle: 2, todas: 3 };
+    // Fila de simulados: por área, do mais específico para o mais amplo (sem tipo vem antes, como era); por prova, na ordem da lista.
+    function fila() {
+      return simulados.slice().sort(function (a, b) {
+        return (porProva ? 0 : (ORDEM_TIPO[a.tipoSimulado] || 0) - (ORDEM_TIPO[b.tipoSimulado] || 0)) || (a.ordem || 0) - (b.ordem || 0);
+      });
+    }
     var fav = { duvidas: cadernoFavorito(disciplinaId, 'duvidas'), erros2x: cadernoFavorito(disciplinaId, 'erros2x') };
     // Candidatos já ordenados pela prioridade (erro ajustado × relevância); os revistos ficam de fora até o mês seguinte.
     var fracos = (window.Estatisticas ? Estatisticas.pontosFracos(disciplinaId) : []).filter(function (t) { return !t.revisto; });
@@ -1154,47 +1216,67 @@ var Dados = (function () {
     var sessoes = db.sessoes.filter(function (s) { return s.disciplinaId === disciplinaId; }).sort(function (a, b) {
       return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1);
     });
-    var acum = {}, hoje = UI.hoje();
-    var est = { etapa: 'simulado', indice: 0, rodada: 1, somaSimulado: 0, fracosQuestoes: 0, fracosAssuntos: {}, fracosConcluidos: {}, fracosPorAssunto: {} };
-    var historico = []; // etapas já concluídas: { rodada, tipo, caderno?, questoes?, assuntos? }
+    var acum = {}, hoje = UI.hoje(), concluidos = {}, contado = {};
+    var est = { etapa: 'simulado', rodada: 1, somaSimulado: 0, metasFav: 0, fracosQuestoes: 0, fracosAssuntos: {}, fracosConcluidos: {}, fracosPorAssunto: {} };
+    var historico = []; // etapas já concluídas: { rodada, tipo, caderno?, questoes?, assuntos?, meta? }
+    // Cadernos automáticos (pontos fracos, resumo) só para matéria que está de fato no Modo Revisão.
+    var podeCriar = !mesclado && !simulando && modoDeEstudo(disciplinaId).modo === 'revisao';
+
+    // Simulados que a sessão completou (questões lançadas alcançam o total). Só contam na volta se a etapa for a de simulado.
+    function marcarSimulados() {
+      simulados.forEach(function (c) {
+        if (concluidos[c.id] || !(c.totalQuestoes > 0) || (acum[c.id] || 0) < c.totalQuestoes) return;
+        concluidos[c.id] = true;
+        if (est.etapa === 'simulado') { historico.push({ rodada: est.rodada, tipo: 'simulado', caderno: c }); est.somaSimulado += c.totalQuestoes; }
+      });
+    }
+    function proximaVolta() { est.etapa = 'simulado'; est.rodada++; est.somaSimulado = 0; }
 
     function avancar(s) {
       var mudou = true;
       while (mudou) {
         mudou = false;
         if (est.etapa === 'simulado') {
-          var cur = simulados[est.indice];
-          if (cur && cur.totalQuestoes > 0 && (acum[cur.id] || 0) >= cur.totalQuestoes) {
-            historico.push({ rodada: est.rodada, tipo: 'simulado', caderno: cur });
-            est.indice++;
-            est.somaSimulado += cur.totalQuestoes;
-            if (est.somaSimulado >= SIMULADO_MINIMO) est.etapa = 'duvidas';
-            mudou = true;
-          }
+          if (est.somaSimulado >= minimo) { est.etapa = 'duvidas'; est.metasFav = 0; mudou = true; }
         } else if (est.etapa === 'duvidas' || est.etapa === 'erros2x') {
           var cad = fav[est.etapa];
-          var fim = s && cad && (s.cadernos || []).some(function (l) { return l.cadernoId === cad.id && l.finalizado; });
-          if (fim) { historico.push({ rodada: est.rodada, tipo: est.etapa, caderno: cad }); est.etapa = est.etapa === 'duvidas' ? 'erros2x' : 'fracos'; est.fracosQuestoes = 0; est.fracosAssuntos = {}; est.fracosConcluidos = {}; est.fracosPorAssunto = {}; mudou = true; }
+          var linhas = s && cad ? (s.cadernos || []).filter(function (l) { return l.cadernoId === cad.id; }) : [];
+          var fim = linhas.some(function (l) { return l.finalizado; });
+          var nova = s && s.data >= ATIVACAO_REVISAO2;
+          // Regra nova: cada sessão lançada com o caderno conta 1 meta (qualquer quantidade de questões).
+          var chaveContado = s ? s.id + '|' + est.etapa + '|' + est.rodada : '';
+          if (nova && linhas.length && !contado[chaveContado]) {
+            contado[chaveContado] = true; est.metasFav++;
+            historico.push({ rodada: est.rodada, tipo: est.etapa, caderno: cad, meta: est.metasFav, de: METAS_FAVORITAS[est.etapa], data: s.data });
+          }
+          // Regra antiga (antes da data): a etapa terminava ao marcar "Finalizei este caderno".
+          var pronto = nova ? est.metasFav >= METAS_FAVORITAS[est.etapa] : fim;
+          if (pronto) {
+            if (!nova) historico.push({ rodada: est.rodada, tipo: est.etapa, caderno: cad });
+            est.etapa = est.etapa === 'duvidas' ? 'erros2x' : 'fracos'; est.metasFav = 0;
+            est.fracosQuestoes = 0; est.fracosAssuntos = {}; est.fracosConcluidos = {}; est.fracosPorAssunto = {};
+            mudou = true;
+          }
         } else if (est.etapa === 'fracos') {
           // Termina quando os 3 assuntos da meta têm o caderno marcado como terminado. Rodada sem meta guardada
           // (antiga): vale terminar 3 assuntos quaisquer.
           var trio = guardada && guardada.rodada === est.rodada ? guardada.assuntos : null;
           var feitos = Object.keys(est.fracosConcluidos);
-          var pronto = trio ? trio.length && trio.every(function (a) { return est.fracosConcluidos[a.chave]; })
+          var prontoF = trio ? trio.length && trio.every(function (a) { return est.fracosConcluidos[a.chave]; })
             : feitos.length >= Math.max(1, metaAssuntos);
           var semNada = trio ? !trio.length : !fracos.length;
-          if (semNada || pronto) {
+          if (semNada || prontoF) {
             if (!semNada) historico.push({ rodada: est.rodada, tipo: 'fracos', questoes: est.fracosQuestoes, assuntos: feitos.length });
-            // Depois dos pontos fracos, a leitura do resumo (só nas voltas que chegaram aqui depois da criação desta etapa).
+            // Depois dos pontos fracos, o resumo (só nas voltas que chegaram aqui depois da criação desta etapa).
             if ((s ? s.data : hoje) >= ATIVACAO_RESUMO) { est.etapa = 'resumo'; est.resumoDe = s ? s.id : null; }
-            else { est.etapa = 'simulado'; est.rodada++; est.somaSimulado = 0; }
+            else proximaVolta();
             mudou = true;
           }
         } else if (est.etapa === 'resumo') {
-          // Concluída por uma sessão de leitura do resumo lançada depois (não a mesma que fechou os pontos fracos).
+          // Concluída por uma sessão de resumo lançada depois (não a mesma que fechou os pontos fracos).
           if (s && s.resumo && s.id !== est.resumoDe) {
             historico.push({ rodada: est.rodada, tipo: 'resumo', data: s.data });
-            est.etapa = 'simulado'; est.rodada++; est.somaSimulado = 0; mudou = true;
+            proximaVolta(); mudou = true;
           }
         }
       }
@@ -1213,53 +1295,96 @@ var Dados = (function () {
           if (l.finalizado) est.fracosConcluidos[l.assunto.chave] = true;
         }
       });
+      marcarSimulados();
       avancar(s);
     });
     avancar(null);
 
     // Os 3 assuntos da meta são escolhidos quando a etapa começa e ficam guardados até serem concluídos.
+    // Cada um tem o seu caderno na pasta "Cadernos de Pontos Fracos" (criado aqui; o mesmo é reaproveitado se o assunto voltar).
     var trioAtual = [];
     if (est.etapa === 'fracos') {
       if (!(guardada && guardada.rodada === est.rodada)) {
         guardada = { rodada: est.rodada, assuntos: fracos.slice(0, FRACOS_ASSUNTOS).map(function (t) {
           return { chave: t.chave, nome: t.nome, codigo: t.codigo || '', caminho: (t.caminho || []).slice() };
         }) };
-        if (guardada.assuntos.length) { db.metaFracos[disciplinaId] = guardada; salvar(); }
+        if (guardada.assuntos.length && podeCriar) { db.metaFracos[disciplinaId] = guardada; salvar(); }
       }
       trioAtual = guardada.assuntos.map(function (a) {
         var info = (window.Estatisticas ? Estatisticas.assunto(disciplinaId, a.chave) : null) || {};
-        return Object.assign({}, info, a, { concluido: !!est.fracosConcluidos[a.chave], questoes: est.fracosPorAssunto[a.chave] || 0 });
+        return Object.assign({}, info, a, { concluido: !!est.fracosConcluidos[a.chave], questoes: est.fracosPorAssunto[a.chave] || 0, caderno: cadernoDoFraco(disciplinaId, a, podeCriar) });
       });
     }
+    // Resumo: o Caderno de Resumo (grupo "anotacoes" das favoritadas) é criado quando a etapa chega, se não existir.
+    var cadResumo = cadernoFavorito(disciplinaId, 'anotacoes');
+    if (est.etapa === 'resumo' && !cadResumo && podeCriar) {
+      var pf = pastaFavoritas(disciplinaId);
+      if (pf) cadResumo = criarCaderno(pf.id, { nome: GRUPOS_FAVORITAS.anotacoes, grupo: 'anotacoes' });
+    }
 
-    var atual = simulados[est.indice] || null;
+    // Simulados da meta: por área, o próximo caderno da fila; por prova, as provas que somam o mínimo (todas na mesma meta).
+    var pendentes = fila().filter(function (c) { return !concluidos[c.id]; });
+    // Fora da etapa de simulado, a conta é a da próxima volta (começa do zero).
+    var falta = est.etapa === 'simulado' ? Math.max(0, minimo - est.somaSimulado) : minimo, daMeta = [];
+    if (porProva) {
+      var somaP = 0;
+      for (var ip = 0; ip < pendentes.length && somaP < falta; ip++) { daMeta.push(pendentes[ip]); somaP += pendentes[ip].totalQuestoes || 0; }
+    } else if (pendentes[0]) daMeta.push(pendentes[0]);
+    function feitasDe(c) { return Math.min(acum[c.id] || 0, c.totalQuestoes || 0); }
+    var somaMeta = daMeta.reduce(function (s, c) { return s + (c.totalQuestoes || 0); }, 0);
+    // Tipo da vez (por área): o do próximo caderno; sem caderno pendente, o do último concluído (ou Área Fiscal).
+    var ultimoTipo = null;
+    historico.forEach(function (h) { if (h.tipo === 'simulado' && h.caderno && h.caderno.tipoSimulado) ultimoTipo = h.caderno.tipoSimulado; });
+    var tipoDaVez = porProva ? null : (pendentes[0] ? pendentes[0].tipoSimulado || null : ultimoTipo || 'fiscal');
+
     // O que ainda falta nesta volta, na ordem. A primeira é a etapa atual.
     var faltam = [];
     if (est.etapa === 'simulado') {
-      var soma = est.somaSimulado, ind = est.indice;
-      while (soma < SIMULADO_MINIMO) {
-        var prox = simulados[ind] || null;
-        faltam.push({ tipo: 'simulado', caderno: prox, feitas: prox ? Math.min(acum[prox.id] || 0, prox.totalQuestoes || 0) : 0 });
-        if (!prox) break;
-        soma += prox.totalQuestoes || 0;
-        ind++;
+      if (porProva) faltam.push({ tipo: 'simulado', caderno: daMeta[0] || null, cadernos: daMeta, feitas: daMeta.reduce(function (s, c) { return s + feitasDe(c); }, 0), total: somaMeta, porProva: true });
+      else {
+        var soma = est.somaSimulado, ind = 0;
+        while (soma < minimo) {
+          var prox = pendentes[ind] || null;
+          faltam.push({ tipo: 'simulado', caderno: prox, cadernos: prox ? [prox] : [], feitas: prox ? feitasDe(prox) : 0, total: prox ? prox.totalQuestoes || 0 : 0 });
+          if (!prox || !prox.totalQuestoes) break;
+          soma += prox.totalQuestoes; ind++;
+        }
       }
     }
-    if (est.etapa === 'simulado' || est.etapa === 'duvidas') faltam.push({ tipo: 'duvidas', caderno: fav.duvidas });
-    if (est.etapa !== 'fracos' && est.etapa !== 'resumo') faltam.push({ tipo: 'erros2x', caderno: fav.erros2x });
+    function metasFav(tipo) {
+      var n = METAS_FAVORITAS[tipo], ja = est.etapa === tipo ? est.metasFav : 0;
+      for (var k = ja + 1; k <= n; k++) faltam.push({ tipo: tipo, caderno: fav[tipo], meta: k, de: n });
+    }
+    if (est.etapa === 'simulado' || est.etapa === 'duvidas') metasFav('duvidas');
+    if (est.etapa === 'simulado' || est.etapa === 'duvidas' || est.etapa === 'erros2x') metasFav('erros2x');
     if (est.etapa === 'fracos' ? trioAtual.length : fracos.length && est.etapa !== 'resumo') faltam.push({ tipo: 'fracos', trio: est.etapa === 'fracos' ? trioAtual : null });
-    faltam.push({ tipo: 'resumo' });
+    faltam.push({ tipo: 'resumo', caderno: cadResumo });
     return {
       historico: historico, faltam: faltam,
       etapa: est.etapa, rodada: est.rodada,
-      simulado: atual, simuladoFeitas: atual ? Math.min(acum[atual.id] || 0, atual.totalQuestoes || 0) : 0,
-      simuladosConcluidos: est.indice, simulados: simulados,
-      somaSimulado: est.somaSimulado, minimoSimulado: SIMULADO_MINIMO,
-      favoritas: fav, fracos: fracos,
+      sistemaSimulado: cfg.sistema, simuladosMeta: daMeta, simuladosMetaTotal: somaMeta, tipoSimulado: tipoDaVez,
+      simulado: daMeta[0] || null, simuladoFeitas: daMeta[0] ? feitasDe(daMeta[0]) : 0, feitasDe: feitasDe,
+      simuladosConcluidos: Object.keys(concluidos).length, simulados: simulados, simuladosPendentes: pendentes, simuladoConcluido: function (c) { return !!concluidos[c.id]; },
+      somaSimulado: est.somaSimulado, minimoSimulado: minimo,
+      favoritas: fav, metasFav: est.metasFav, metasFavMeta: METAS_FAVORITAS[est.etapa] || 0,
+      fracos: fracos, cadernoResumo: cadResumo,
       fracosQuestoes: est.fracosQuestoes, fracosAssuntos: est.fracosAssuntos,
       metaQuestoes: FRACOS_QUESTOES, metaAssuntos: metaAssuntos,
-      trio: trioAtual // assuntos da meta de pontos fracos (etapa atual): { chave, nome, caminho, concluido, questoes, ... }
+      trio: trioAtual // assuntos da meta de pontos fracos (etapa atual): { chave, nome, caminho, concluido, questoes, caderno, ... }
     };
+  }
+
+  // Caderno do ponto fraco na pasta "Cadernos de Pontos Fracos" (um por assunto; criar = cria se ainda não existir).
+  function cadernoDoFraco(disciplinaId, a, criar) {
+    var pf = pastaFracos(disciplinaId);
+    if (!pf) return null;
+    var c = cadernosDe(pf.id).filter(function (x) { return x.fraco && x.fraco.chave === a.chave; })[0] || null;
+    if (!c && criar) {
+      c = criarCaderno(pf.id, { nome: a.nome, assunto: (a.caminho || []).join(' › ') });
+      c.fraco = { chave: a.chave, nome: a.nome };
+      salvar();
+    }
+    return c;
   }
 
   function metaFracosDe(disciplinaId) { return db.metaFracos[disciplinaId] || null; }
@@ -2342,7 +2467,8 @@ var Dados = (function () {
     pastasDe: pastasDe, pasta: pasta, pastaTeoria: pastaTeoria, pastaErros: pastaErros, pastaFixa: pastaFixa,
     pastaSimulado: pastaSimulado, pastaFavoritas: pastaFavoritas,
     NOME_PASTA_TEORIA: NOME_PASTA_TEORIA, NOME_PASTA_ERROS: NOME_PASTA_ERROS,
-    NOME_PASTA_SIMULADO: NOME_PASTA_SIMULADO, NOME_PASTA_FAVORITAS: NOME_PASTA_FAVORITAS, criarPasta: criarPasta,
+    NOME_PASTA_SIMULADO: NOME_PASTA_SIMULADO, NOME_PASTA_FAVORITAS: NOME_PASTA_FAVORITAS, NOME_PASTA_FRACOS: NOME_PASTA_FRACOS, pastaFracos: pastaFracos,
+    simuladosDe: simuladosDe, TIPOS_SIMULADO: TIPOS_SIMULADO, tipoSimulado: tipoSimulado, METAS_FAVORITAS: METAS_FAVORITAS, criarPasta: criarPasta,
     GRUPOS_FAVORITAS: GRUPOS_FAVORITAS, ORDEM_FAVORITAS: ORDEM_FAVORITAS, GRUPOS_TODOS: GRUPOS_TODOS, GRUPO_FAVORITAS_LEITURA: GRUPO_FAVORITAS_LEITURA, cadernoFavorito: cadernoFavorito, grupoLivre: grupoLivre,
     planoRevisao: planoRevisao,
     rodadaFavorita: rodadaFavorita, rodadaAberta: rodadaAberta, rodadaExibida: rodadaExibida, marcarRodadaVazia: marcarRodadaVazia,

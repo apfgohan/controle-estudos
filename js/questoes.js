@@ -141,7 +141,7 @@ var Questoes = (function () {
 
   function cartaoPasta(d, p) {
     var teoria = p.tipo === 'teoria', erros = p.tipo === 'erros';
-    var simulado = p.tipo === 'simulado', favoritas = p.tipo === 'favoritas';
+    var simulado = p.tipo === 'simulado', favoritas = p.tipo === 'favoritas', fracos = p.tipo === 'fracos';
     var aberta = !fechadas[p.id];
     var cadernos = Dados.cadernosDe(p.id);
     var sp = Dados.statsPasta(p.id);
@@ -168,7 +168,7 @@ var Questoes = (function () {
         el('span', { class: 'pasta-nome', text: p.nome }),
         teoria || erros ? UI.selo('Modo Leitura', 'info')
           : favoritas ? UI.selo('Leitura e Revisão', 'sucesso')
-          : simulado ? UI.selo('Modo Revisão', 'sucesso')
+          : simulado || fracos ? UI.selo('Modo Revisão', 'sucesso')
           : UI.botaoEngrenagem(function () { editarPasta(d, p); }, 'Editar pasta')
       ]),
       el('div', { class: 'pasta-direita' }, [
@@ -177,18 +177,18 @@ var Questoes = (function () {
       ])
     ]);
 
-    var classe = 'pasta' + (teoria || erros ? ' pasta-teoria' : simulado || favoritas ? ' pasta-revisao' : '');
+    var classe = 'pasta' + (teoria || erros ? ' pasta-teoria' : simulado || favoritas || fracos ? ' pasta-revisao' : '');
     if (!aberta) return el('section', { class: classe }, topo);
 
     return el('section', { class: classe }, [
       topo,
       teoria ? avisosPastaTeoria(d, p, cadernos) : null,
       erros ? avisosPastaErros(d, cadernos) : null,
-      simulado || favoritas ? avisosPastaRevisao(d, p, cadernos) : null,
+      simulado || favoritas || fracos ? avisosPastaRevisao(d, p, cadernos) : null,
       el('div', { class: 'tabela-rolagem' }, el('table', { class: 'tabela tabela-cadernos' }, [
         el('thead', null, el('tr', null, [
           el('th', { text: 'Caderno' }),
-          el('th', { text: teoria ? 'Baterias' : erros ? 'Blocos' : simulado ? 'Situação' : favoritas ? 'Grupo' : 'Prioridade' }),
+          el('th', { text: teoria ? 'Baterias' : erros ? 'Blocos' : simulado || fracos ? 'Situação' : favoritas ? 'Grupo' : 'Prioridade' }),
           el('th', { text: 'Questões feitas' }),
           el('th', { text: 'Acerto' }),
           el('th', { text: 'Último treino' }),
@@ -197,7 +197,8 @@ var Questoes = (function () {
         el('tbody', null, cadernos.length ? cadernos.map(function (c) { return linhaCaderno(d, c, p.tipo); })
           : el('tr', null, el('td', { colspan: 6, class: 'tabela-vazia', text: teoria ? 'Cadastre um caderno para cada bloco de teoria.'
             : erros ? 'Cadastre aqui o caderno de erros de cada par de blocos quando chegar a hora (o Dashboard avisa).'
-            : simulado ? 'Cadastre cadernos com questões de todos os assuntos da matéria (em geral, de 50 a 100 questões).'
+            : simulado ? (Dados.simuladosDe(d.id).sistema === 'prova' ? 'Cadastre um caderno para cada prova (com o total de questões de cada uma).' : 'Cadastre os cadernos de simulado (em geral, de ' + Dados.simuladosDe(d.id).questoes + ' questões), escolhendo a área de cada um.')
+            : fracos ? 'Os cadernos aparecem aqui sozinhos quando a meta de pontos fracos começa: um para cada assunto recomendado.'
             : favoritas ? 'Cadastre o caderno de questões em que ficou em dúvida e o de questões que errou 2x ou mais.' : 'Nenhum caderno nesta pasta.' })))
       ])),
       el('button', { type: 'button', class: 'btn-adicionar-linha', onclick: function () { editarCaderno(d, p, null); }, text: '+ Caderno' })
@@ -247,14 +248,23 @@ var Questoes = (function () {
   function avisosPastaRevisao(d, p, cadernos) {
     var avisos = [], texto;
     if (p.tipo === 'simulado') {
-      texto = 'No Modo Revisão, cada volta começa resolvendo um caderno inteiro desta pasta, na ordem da lista. Ele fica concluído quando as questões lançadas alcançam o total.';
+      var cfg = Dados.simuladosDe(d.id);
+      texto = cfg.sistema === 'prova'
+        ? 'Simulados por prova: cada volta do Modo Revisão começa com as provas desta pasta, na ordem da lista, juntas na mesma meta até somar pelo menos ' + cfg.questoes + ' questões. Cada prova fica concluída quando as questões lançadas alcançam o total. (O sistema e o mínimo ficam na engrenagem da matéria, na aba Teoria.)'
+        : 'Simulados por área: cada volta do Modo Revisão começa com um caderno de ' + cfg.questoes + ' questões. A fila vai do mais específico para o mais amplo: todos os da Área Fiscal, depois os de Fiscal e Controle e por fim os de Todas as áreas (na ordem da lista, dentro de cada área). O caderno fica concluído quando as questões lançadas alcançam o total.';
       var semTotal = cadernos.filter(function (c) { return !c.totalQuestoes; });
       if (semTotal.length) avisos.push('Informe o total de questões de: ' + semTotal.map(function (c) { return c.nome; }).join(', ') + '.');
+      var semArea = cfg.sistema === 'area' ? cadernos.filter(function (c) { return !c.tipoSimulado; }) : [];
+      if (semArea.length) avisos.push('Cadernos sem área: ' + semArea.map(function (c) { return c.nome; }).join(', ') + ' (escolha na engrenagem; sem área, entram antes dos outros).');
+    } else if (p.tipo === 'fracos') {
+      texto = 'Quando a meta de pontos fracos do Modo Revisão começa, o programa cria aqui um caderno para cada assunto recomendado. Monte o caderno no TEC (10 a 15 questões do assunto) e cole o link na engrenagem. Se o assunto voltar a ser recomendado, o mesmo caderno é usado de novo.';
+      var semLink = cadernos.filter(function (c) { return !c.link; });
+      if (semLink.length) avisos.push('Sem link do TEC: ' + semLink.map(function (c) { return c.nome; }).join(', ') + '.');
     } else {
       var leitura = Dados.modoDeEstudo(d.id).modo === 'leitura';
       texto = leitura
         ? 'Antes de cada novo bloco de teoria (do 2º em diante) vem uma rodada do caderno de dúvidas. Ao lançar, informe quantas questões o caderno tem naquele momento. A contagem aqui recomeça a cada rodada; o histórico não é apagado. O caderno de erradas 2x ou mais fica para o Modo Revisão.'
-        : 'Depois do simulado, vêm as favoritadas: primeiro o caderno de dúvidas, depois o de erradas 2x ou mais. Como esses cadernos mudam sempre, não há total: ao lançar a sessão, marque "Finalizei este caderno" quando terminar.';
+        : 'Depois do simulado vêm as favoritadas: 2 metas do caderno de dúvidas e 1 do de erradas 2x ou mais. Como esses cadernos mudam sempre, cada sessão lançada com o caderno conta como 1 meta, com qualquer quantidade de questões. O Caderno de Resumo (questões antigas com comentários) é usado na etapa do resumo.';
       var faltam = (leitura ? [Dados.GRUPO_FAVORITAS_LEITURA, 'anotacoes'] : Dados.ORDEM_FAVORITAS).filter(function (g) { return !Dados.cadernoFavorito(d.id, g); });
       if (faltam.length) avisos.push('Falta cadastrar: ' + faltam.map(function (g) { return Dados.GRUPOS_FAVORITAS[g].toLowerCase(); }).join(' e ') + '.');
       var semGrupo = cadernos.filter(function (c) { return !c.grupo; });
@@ -267,11 +277,26 @@ var Questoes = (function () {
   }
 
   function statusSimulado(d, c) {
-    var plano = Dados.planoRevisao(d.id);
-    var pos = plano.simulados.indexOf(c);
-    if (pos < plano.simuladosConcluidos) return el('span', { class: 'bateria concluida', text: 'Concluído' });
-    if (c === plano.simulado) return el('span', { class: 'bateria parcial', text: 'Atual' });
-    return el('span', { class: 'bateria', text: 'Na fila' });
+    var plano = Dados.planoRevisao(d.id), t = Dados.tipoSimulado(c.tipoSimulado);
+    var selo = plano.simuladoConcluido(c) ? el('span', { class: 'bateria concluida', text: 'Concluído' })
+      : plano.simuladosMeta.indexOf(c) >= 0 ? el('span', { class: 'bateria parcial', text: 'Atual' })
+      : el('span', { class: 'bateria', text: 'Na fila' });
+    return el('div', null, [plano.sistemaSimulado === 'area' ? el('div', { class: 'caderno-bloco', text: t ? t[1] : 'Sem área' }) : null, selo]);
+  }
+
+  // Caderno de ponto fraco: concluído quando uma sessão de Revisão marca "Terminei o caderno" no assunto.
+  function statusFraco(d, c) {
+    var ultimo = null, chave = c.fraco && c.fraco.chave;
+    Dados.sessoesDe(d.id).forEach(function (s) {
+      if ((s.cadernos || []).some(function (l) { return l.assunto && l.assunto.chave === chave && l.finalizado; }) && (!ultimo || s.data > ultimo)) ultimo = s.data;
+    });
+    var plano = Dados.modoDeEstudo(d.id).modo === 'revisao' ? Dados.planoRevisao(d.id) : null;
+    var naMeta = plano && plano.etapa === 'fracos' && plano.trio.some(function (a) { return a.chave === chave && !a.concluido; });
+    return el('div', null, [
+      naMeta ? el('span', { class: 'bateria parcial', text: 'Na meta atual' }) : ultimo ? el('span', { class: 'bateria concluida', text: 'Concluído' }) : el('span', { class: 'bateria', text: 'Pendente' }),
+      ultimo ? el('div', { class: 'data-fraca', text: 'Terminado em ' + UI.fmtData(ultimo) }) : null,
+      !c.link ? el('div', { class: 'data-fraca', text: 'Falta o link do TEC' }) : null
+    ]);
   }
 
   function statusFavorito(d, c) {
@@ -280,7 +305,7 @@ var Questoes = (function () {
       if ((s.cadernos || []).some(function (l) { return l.cadernoId === c.id && l.finalizado; }) && (!ultimo || s.data > ultimo)) ultimo = s.data;
     });
     return el('div', null, [
-      el('div', { class: 'caderno-bloco', text: c.grupo === 'duvidas' ? 'Dúvidas' : c.grupo === 'erros2x' ? 'Errei 2x ou mais' : c.grupo === 'anotacoes' ? 'Com anotações' : 'Sem grupo' }),
+      el('div', { class: 'caderno-bloco', text: c.grupo === 'duvidas' ? 'Dúvidas' : c.grupo === 'erros2x' ? 'Errei 2x ou mais' : c.grupo === 'anotacoes' ? 'Caderno de Resumo' : 'Sem grupo' }),
       c.grupo === 'erros2x' && Dados.modoDeEstudo(d.id).modo === 'leitura' ? el('span', { class: 'data-fraca', text: 'Entra só no Modo Revisão' }) : null,
       it && it.rodada ? el('span', { class: 'data-fraca', text: 'Rodada antes da teoria do ' + it.bloco.nome }) : null,
       it && it.rodada && it.rodada.vazia ? el('div', { class: 'data-fraca' }, ['Sem questões nesta rodada · ',
@@ -332,7 +357,8 @@ var Questoes = (function () {
         s.completo ? UI.selo('Caderno completo', 'completo') : el('div', { class: 'faltam', text: 'Faltam ' + UI.fmtNum(s.faltam) })
       ];
     } else {
-      feitas = [el('div', { class: 'feitas', text: UI.fmtNum(s.feitas) }), el('div', { class: 'faltam', text: itRodada && itRodada.rodada ? 'Total informado ao lançar' : tipoPasta === 'favoritas' ? 'Caderno flexível' : 'Total não informado' })];
+      feitas = tipoPasta === 'fracos' ? [el('div', { class: 'faltam', text: 'Lançado pela meta de Revisão (por assunto)' })]
+        : [el('div', { class: 'feitas', text: UI.fmtNum(s.feitas) }), el('div', { class: 'faltam', text: itRodada && itRodada.rodada ? 'Total informado ao lançar' : tipoPasta === 'favoritas' ? 'Caderno flexível' : 'Total não informado' })];
     }
 
     return el('tr', null, [
@@ -346,7 +372,7 @@ var Questoes = (function () {
         teoria && c.blocoId && Dados.bloco(c.blocoId) ? el('div', { class: 'caderno-bloco', text: 'Teoria: ' + Dados.bloco(c.blocoId).nome }) : null
       ]),
       el('td', null, teoria ? chipsBaterias(d, c) : tipoPasta === 'erros' ? statusErros(d, c)
-        : tipoPasta === 'simulado' ? statusSimulado(d, c) : tipoPasta === 'favoritas' ? statusFavorito(d, c) : UI.seloPrioridade(c.prioridade)),
+        : tipoPasta === 'simulado' ? statusSimulado(d, c) : tipoPasta === 'favoritas' ? statusFavorito(d, c) : tipoPasta === 'fracos' ? statusFraco(d, c) : UI.seloPrioridade(c.prioridade)),
       el('td', null, feitas),
       el('td', null, s.feitas ? [
         UI.acerto(s.pct, s.feitas, true),
@@ -357,7 +383,7 @@ var Questoes = (function () {
         el('div', { class: 'data-fraca', text: UI.fmtData(s.ultimo) })
       ] : el('span', { class: 'data-fraca', text: '—' })),
       el('td', null, el('div', { class: 'acoes-linha' },
-        window.Sessao ? UI.botao('Lançar estudo', function () { Sessao.abrir({ disciplinaId: d.id, tipo: 'questoes', cadernoIds: [c.id] }); }, 'btn-lancar', 'play') : null
+        window.Sessao && tipoPasta !== 'fracos' ? UI.botao('Lançar estudo', function () { Sessao.abrir({ disciplinaId: d.id, tipo: 'questoes', cadernoIds: [c.id] }); }, 'btn-lancar', 'play') : null
       ))
     ]);
   }
@@ -398,14 +424,22 @@ var Questoes = (function () {
     var parLivre = erros ? (parAtual || Dados.parSemCaderno(d.id, c ? c.id : null)) : null;
     var grupo = favoritas ? (c && c.grupo ? c.grupo : Dados.grupoLivre(d.id, c ? c.id : null)) : null;
     var n = Dados.cadernosDe(p.id).length + 1;
+    var cfgSim = simulado ? Dados.simuladosDe(d.id) : null;
+    // Área sugerida: a do último caderno cadastrado (a fila vai da Área Fiscal para Todas as áreas).
+    var ultimosSim = simulado ? Dados.cadernosDe(p.id).filter(function (x) { return x.tipoSimulado; }) : [];
+    var areaSugerida = c ? c.tipoSimulado || '' : ultimosSim.length ? ultimosSim[ultimosSim.length - 1].tipoSimulado : 'fiscal';
     var nomeSugerido = livre ? livre.nome : parLivre ? (parLivre.final ? 'Erros de todos os blocos — ' : 'Erros — ') + Dados.nomePar(parLivre)
-      : simulado ? 'Simulado ' + String(n).padStart(2, '0')
+      : simulado && cfgSim.sistema === 'prova' ? 'Prova — '
+      : simulado ? 'Simulado ' + (Dados.tipoSimulado(areaSugerida) ? Dados.tipoSimulado(areaSugerida)[1] + ' ' : '') + String(n).padStart(2, '0')
       : favoritas ? (grupo === 'erros2x' ? 'Favoritadas — Errei 2x ou mais' : 'Favoritadas — Dúvidas')
       : 'Bloco ' + String(n).padStart(2, '0');
     var nome = el('input', { type: 'text', value: c ? c.nome : nomeSugerido });
     var assunto = el('input', { type: 'text', value: c ? c.assunto : '', placeholder: 'Ex.: Introdução e Tributos' });
     var link = el('input', { type: 'text', inputmode: 'url', value: c ? c.link : '', placeholder: 'https://www.tecconcursos.com.br/...' });
-    var total = el('input', { type: 'number', min: 0, step: 1, value: c ? c.totalQuestoes || '' : '', placeholder: 'Ex.: 115' });
+    var total = el('input', { type: 'number', min: 0, step: 1, value: c ? c.totalQuestoes || '' : simulado && cfgSim.sistema === 'area' ? cfgSim.questoes : '', placeholder: simulado && cfgSim.sistema === 'prova' ? 'Ex.: 10' : 'Ex.: 115' });
+    var seletorArea = simulado && cfgSim.sistema === 'area' ? el('select', null, [el('option', { value: '', text: '— escolha a área —' })].concat(Dados.TIPOS_SIMULADO.map(function (t) {
+      return el('option', { value: t[0], text: t[1] + ' (' + t[2] + ')', selected: areaSugerida === t[0] });
+    }))) : null;
     var prioridade = el('select', null, [['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']].map(function (o) {
       return el('option', { value: o[0], text: o[1], selected: (c ? c.prioridade : 'media') === o[0] });
     }));
@@ -439,6 +473,7 @@ var Questoes = (function () {
       }
       if (seletorPar) campos.par = seletorPar.value || null;
       if (seletorGrupo) { campos.grupo = seletorGrupo.value || null; campos.totalQuestoes = 0; }
+      if (seletorArea) campos.tipoSimulado = seletorArea.value || null;
       if (c) Dados.atualizarCaderno(c.id, campos, Number(posicao.value));
       else Dados.criarCaderno(p.id, campos);
       App.atualizar();
@@ -450,13 +485,14 @@ var Questoes = (function () {
       UI.campo('Link do caderno no TecConcursos', link, 'Cole o endereço do caderno para abri-lo com um clique.'),
       el('div', { class: 'campos-linha' }, [
         favoritas ? null : UI.campo('Total de questões', total, erros ? 'Quantas questões erradas o caderno de erros tem'
-          : simulado ? 'Em geral, de 50 a 100 questões' : 'Quantas questões o caderno tem'),
+          : simulado ? (cfgSim.sistema === 'prova' ? 'Questões desta prova' : 'Nesta matéria, ' + cfgSim.questoes + ' questões por caderno') : 'Quantas questões o caderno tem'),
         teoria || erros || simulado || favoritas ? null : UI.campo('Prioridade', prioridade),
         posicao ? UI.campo('Posição', posicao) : null
       ]),
       extraTeoria ? extraTeoria.nos : null,
+      seletorArea ? el('div', { class: 'campos-teoria' }, UI.campo('Área das questões', seletorArea, 'A fila de simulados vai da Área Fiscal para Fiscal e Controle e por fim Todas as áreas.')) : null,
       seletorPar ? el('div', { class: 'campos-teoria' }, UI.campo('Blocos', seletorPar, 'A bateria de erros destes blocos fica concluída quando todas as questões do caderno forem lançadas.')) : null,
-      seletorGrupo ? el('div', { class: 'campos-teoria' }, UI.campo('Grupo', seletorGrupo, 'Este caderno muda sempre, por isso o total não fica aqui: no Modo Leitura, informe quantas questões ele tem ao lançar; no Modo Revisão, marque "Finalizei este caderno" quando terminar.')) : null
+      seletorGrupo ? el('div', { class: 'campos-teoria' }, UI.campo('Grupo', seletorGrupo, 'Este caderno muda sempre, por isso o total não fica aqui: no Modo Leitura, informe quantas questões ele tem ao lançar; no Modo Revisão, cada sessão lançada com ele conta 1 meta.')) : null
     ], botoes);
   }
 

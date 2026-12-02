@@ -49,17 +49,23 @@ var Metas = (function () {
     if (x.modo === 'revisao') {
       var e = x.e, tr = TIPOS_REVISAO[e.tipo] || TIPOS_REVISAO.simulado, titulo, detalhe = '';
       if (e.tipo === 'simulado') {
-        titulo = e.caderno ? 'Resolver o caderno de simulado "' + e.caderno.nome + '"' : 'Resolver um novo caderno de simulado';
-        detalhe = e.caderno && e.caderno.totalQuestoes ? plural(e.caderno.totalQuestoes - (e.feitas || 0), 'questão restante', 'questões restantes') : 'Cadastre o caderno na pasta de simulados';
+        var t = e.caderno ? Dados.tipoSimulado(e.caderno.tipoSimulado) : null;
+        if (e.porProva && e.cadernos && e.cadernos.length > 1) {
+          titulo = 'Resolver ' + e.cadernos.length + ' provas de simulado';
+          detalhe = e.cadernos.map(function (c) { return c.nome; }).join(' · ') + ' · ' + plural(e.total - (e.feitas || 0), 'questão restante', 'questões restantes');
+        } else {
+          titulo = e.caderno ? 'Resolver o ' + (e.porProva ? 'simulado (prova)' : 'simulado') + ' "' + e.caderno.nome + '"' : 'Resolver um novo caderno de simulado';
+          detalhe = e.caderno && e.caderno.totalQuestoes ? (t ? t[1] + ' · ' : '') + plural(e.caderno.totalQuestoes - (e.feitas || 0), 'questão restante', 'questões restantes') : 'Cadastre o caderno na pasta de simulados';
+        }
       } else if (e.tipo === 'resumo') {
-        titulo = 'Ler o resumo da matéria';
-        detalhe = 'Resumo feito no programa, antes do próximo simulado';
+        titulo = 'Ler e complementar o resumo da matéria';
+        detalhe = 'Com o Caderno de Resumo do TEC (questões comentadas), antes do próximo simulado';
       } else if (e.tipo === 'fracos') {
         titulo = 'Revisar os 3 assuntos em que estou mais fraco';
         var falta = (e.trio || []).filter(function (a) { return !a.concluido; });
         detalhe = falta.length ? falta.map(function (a) { return a.nome; }).join(' · ') : 'Um caderno de 10 a 15 questões por assunto';
       } else {
-        titulo = e.tipo === 'duvidas' ? 'Resolver as questões favoritadas em que fiquei em dúvida' : 'Resolver as questões favoritadas que errei 2x ou mais';
+        titulo = e.tipo === 'duvidas' ? 'Resolver as favoritadas em que fiquei em dúvida' + (e.meta && e.de > 1 ? ' (meta ' + e.meta + ' de ' + e.de + ')' : '') : 'Resolver as favoritadas que errei 2x ou mais';
         detalhe = e.caderno ? e.caderno.nome : 'Cadastre o caderno de favoritadas';
       }
       return { tipo: tr, titulo: titulo, detalhe: detalhe, estrelas: 0 };

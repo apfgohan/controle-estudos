@@ -150,6 +150,22 @@ var Teoria = (function () {
     var nome = el('input', { type: 'text', value: d ? d.nome : '', placeholder: 'Ex.: Direito Tributário', required: true });
     var cor = el('input', { type: 'color', value: d ? d.cor : corSugerida() });
     var peso = el('input', { type: 'number', min: 0, step: 1, value: d ? d.peso : 1 });
+    // Simulados do Modo Revisão: por área (cadernos de N questões, da Área Fiscal para Todas as áreas) ou por prova.
+    var sim = d ? Dados.simuladosDe(d.id) : { sistema: 'area', questoes: 50 };
+    var qtdSim = el('input', { type: 'number', min: 1, step: 1, value: sim.questoes });
+    var ajudaQtd = el('span', { class: 'campo-ajuda' });
+    var sistema = el('select', { onchange: textoSim }, [
+      el('option', { value: 'area', text: 'Por área', selected: sim.sistema === 'area' }),
+      el('option', { value: 'prova', text: 'Por prova', selected: sim.sistema === 'prova' })
+    ]);
+    var ajudaSistema = el('span', { class: 'campo-ajuda' });
+    function textoSim() {
+      ajudaSistema.textContent = sistema.value === 'prova' ? 'Um caderno por prova; a meta junta várias provas.' : 'Área Fiscal → Fiscal e Controle → Todas as áreas.';
+      ajudaQtd.textContent = sistema.value === 'prova'
+        ? 'Mínimo de questões por meta (soma das provas).'
+        : 'Questões de cada caderno de simulado (em geral 50).';
+    }
+    textoSim();
 
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }];
     if (d) botoes.unshift({ texto: 'Excluir', classe: 'btn-perigo btn-esquerda', acao: function () {
@@ -162,8 +178,9 @@ var Teoria = (function () {
     botoes.push({ texto: 'Salvar', classe: 'btn-primario', acao: function () {
       var n = nome.value.trim();
       if (!n) { nome.focus(); return false; }
-      if (d) Dados.atualizarDisciplina(d.id, { nome: n, cor: cor.value, peso: peso.value });
-      else Dados.criarDisciplina({ nome: n, cor: cor.value, peso: peso.value });
+      var simulados = { sistema: sistema.value, questoes: qtdSim.value };
+      if (d) Dados.atualizarDisciplina(d.id, { nome: n, cor: cor.value, peso: peso.value, simulados: simulados });
+      else { var nova = Dados.criarDisciplina({ nome: n, cor: cor.value, peso: peso.value }); Dados.atualizarDisciplina(nova.id, { simulados: simulados }); }
       App.atualizar();
     } });
 
@@ -172,6 +189,13 @@ var Teoria = (function () {
       el('div', { class: 'campos-linha' }, [
         UI.campo('Cor', cor),
         UI.campo('Peso', peso, 'Importância no edital')
+      ]),
+      el('div', { class: 'campos-teoria' }, [
+        el('div', { class: 'campo-rotulo', text: 'Simulados do Modo Revisão' }),
+        el('div', { class: 'campos-linha' }, [
+          el('label', { class: 'campo' }, [el('span', { class: 'campo-rotulo', text: 'Sistema' }), sistema, ajudaSistema]),
+          el('label', { class: 'campo' }, [el('span', { class: 'campo-rotulo', text: 'Questões' }), qtdSim, ajudaQtd])
+        ])
       ])
     ], botoes);
   }

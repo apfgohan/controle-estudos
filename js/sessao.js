@@ -594,7 +594,8 @@ var Sessao = (function () {
           el('div', { class: 'revisao-assunto' }, [
             el('span', { class: 'revisao-nome', text: t.nome }),
             t.caminho && t.caminho.length ? el('span', { class: 'revisao-caminho', text: t.caminho.join(' › ') }) : null,
-            t.revisto && !est.assuntos[t.chave] ? el('span', { class: 'revisao-caminho', text: 'já revisto' }) : null
+            t.revisto && !est.assuntos[t.chave] ? el('span', { class: 'revisao-caminho', text: 'já revisto' }) : null,
+            t.caderno && t.caderno.link ? el('a', { class: 'revisao-caminho', href: t.caderno.link, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir o caderno no TEC ↗' }) : null
           ]),
           t.pctErro != null && t.feitas != null ? Estatisticas.seloErro(t) : null,
           numero('acertos', 'Acertos'),
