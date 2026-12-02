@@ -2505,3 +2505,26 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .ak-gab span { color: var(--texto-2); font-size: 13px; }
 .ak-pergunta-notas { text-align: center; font-size: 12.5px; color: var(--texto-2); margin-top: 14px; font-weight: 600; }
 .ak-pergunta-notas + .ak-notas { margin-top: 8px; }
+/* Aba Anki: acervo na linha das outras abas (opção A), blocos abertos pela setinha */
+.linha-anki .linha-teoria-cab { gap: 6px; }
+.ak-seta { width: 26px; height: 26px; flex-shrink: 0; margin-left: -6px; border: 0; border-radius: 7px; background: none; color: var(--texto-3); display: grid; place-items: center; cursor: pointer; transition: transform .15s; }
+.ak-seta:hover { background: var(--superficie-2); color: var(--azul-escuro); }
+.ak-seta.aberta { transform: rotate(90deg); color: var(--azul-escuro); }
+.ak-seta .icone { width: 16px; height: 16px; }
+.ak-seta-vazia { width: 20px; flex-shrink: 0; }
+.ak-venc { color: var(--vermelho); font-weight: 700; }
+.linha-anki .par-abrir .icone { width: 13px; height: 13px; }
+.ak-blocos { grid-column: 1 / -1; margin: 4px 0 -4px; border-top: 1px solid var(--borda); }
+.ak-bl { display: flex; align-items: center; gap: 14px; padding: 8px 0 8px 26px; border-bottom: 1px solid var(--borda); font-size: 13px; }
+.ak-bl:last-child { border-bottom: 0; }
+.ak-bl-nome { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ak-bl-nome strong { font-size: 13.5px; }
+.ak-bl-acoes { display: flex; align-items: center; gap: 6px; }
+.ak-bl-acoes .btn-icone { width: 30px; height: 30px; }
+.ak-bl-acoes .btn-icone .icone { width: 15px; height: 15px; }
+.ak-mini { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--azul); background: var(--superficie); color: var(--azul-escuro); font-size: 12.5px; font-weight: 700; text-decoration: none; }
+.ak-mini:hover { background: var(--azul-claro); }
+.ak-mini .icone { width: 12px; height: 12px; }
+.ak-bl-vazios { padding: 8px 0 8px 26px; font-size: 12.5px; color: var(--texto-3); }
+.ak-acervo-linhas { margin-top: 4px; }
+@media (max-width: 600px) { .ak-bl, .ak-bl-vazios { padding-left: 4px; } }

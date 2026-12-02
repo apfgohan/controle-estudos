@@ -4,7 +4,6 @@
 // blocos, materia, vencidos, erros, dificeis.
 var Anki = (function () {
   var el = UI.el;
-  var materiaAberta = null; // matéria selecionada no acervo (fica lembrada enquanto a página estiver aberta)
 
   // ---------- Página inicial ----------
   function render(raiz, partes) {
@@ -84,73 +83,85 @@ var Anki = (function () {
     }));
   }
 
-  var LEGENDA = [['vencido', 'vencidos', 'var(--vermelho)'], ['aprendendo', 'aprendendo', 'var(--amarelo)'], ['emdia', 'em dia', 'var(--verde)'], ['novo', 'novos', 'var(--superficie-3)']];
-  function barraEstado(c) {
-    var t = c.total || 1;
-    return el('div', { class: 'ak-estado-barra', title: LEGENDA.map(function (l) { return c[l[0]] + ' ' + l[1]; }).join(' · ') },
-      LEGENDA.map(function (l) { return el('i', { style: { width: (c[l[0]] / t * 100) + '%', background: l[2] } }); }));
+  // Acervo (opção A): as matérias na mesma linha das abas Teoria/Questões/Resumos, agrupadas pelo andamento da teoria;
+  // a setinha abre os blocos com cards logo abaixo. Matérias sem cards aparecem com "+ Importar".
+  var abertas = null; // matérias com os blocos abertos (a primeira vez: a da meta atual)
+  function ultimaRevisao(ids) {
+    var u = null;
+    ids.forEach(function (id) { var p = AnkiDados.progresso(id); if (p && p.u && (!u || p.u > u)) u = p.u; });
+    return u;
   }
-  function legenda() { return el('div', { class: 'ak-legenda' }, LEGENDA.map(function (l) { return el('span', null, [el('i', { style: { background: l[2] } }), l[1]]); })); }
-
+  function numeros(c) {
+    if (!c.total) return [el('span', { class: 'sem-resumo', text: 'nenhum card importado' })];
+    return [
+      el('span', null, [el('strong', { text: UI.fmtNum(c.total) }), c.total === 1 ? ' card' : ' cards']),
+      el('span', { text: UI.fmtNum(c.novo) + (c.novo === 1 ? ' novo' : ' novos') }),
+      c.vencido ? el('span', { class: 'ak-venc', text: c.vencido + (c.vencido === 1 ? ' vencido' : ' vencidos') }) : el('span', { text: 'nada vencido' })
+    ];
+  }
   function acervo(ix) {
-    var ds = Dados.disciplinas().filter(function (d) { return (ix.porMateria[d.id] || []).length; });
-    if (!ds.length) return el('div', { class: 'vazio' }, el('p', { text: 'Nenhum card ligado às matérias do programa ainda.' }));
-    if (!materiaAberta || !ds.some(function (d) { return d.id === materiaAberta; })) {
+    var ds = Dados.disciplinas();
+    if (!abertas) {
+      abertas = {};
       var meta = AnkiDados.metaAtual();
-      materiaAberta = meta && ds.some(function (d) { return d.id === meta.disciplina.id; }) ? meta.disciplina.id : ds[0].id;
+      if (meta && (ix.porMateria[meta.disciplina.id] || []).length) abertas[meta.disciplina.id] = true;
     }
-    var lista = el('div', { class: 'ak-acervo-lista' }), detalhe = el('div', { class: 'ak-acervo-detalhe' });
+    var caixa = el('div', { class: 'ak-acervo-linhas' });
     function desenhar() {
-      lista.innerHTML = '';
-      Teoria.agrupar(ds, function (d) {
-        var c = AnkiDados.contar(ix.porMateria[d.id] || []);
-        return el('button', { type: 'button', class: d.id === materiaAberta ? 'ativa' : '', onclick: function () { materiaAberta = d.id; desenhar(); } }, [
-          el('span', { class: 'bolinha', style: { background: d.cor } }), el('span', { class: 'ak-acervo-nome', text: d.nome }),
-          el('span', { class: 'ak-q' + (c.vencido ? ' venc' : ''), text: c.vencido ? c.vencido + ' venc.' : String(c.total) })
-        ]);
-      }).forEach(function (g) { lista.appendChild(g); });
-      detalhe.innerHTML = '';
-      detalhe.appendChild(detalheMateria(Dados.disciplina(materiaAberta), ix));
+      caixa.innerHTML = '';
+      Teoria.agrupar(ds, function (d) { return linhaMateria(d, ix, desenhar); }, function (grupo) {
+        var n = grupo.filter(function (d) { return (ix.porMateria[d.id] || []).length; }).length;
+        return n + ' de ' + grupo.length + ' com cards';
+      }).forEach(function (g) { caixa.appendChild(g); });
     }
     desenhar();
-    var totalCards = ds.reduce(function (s, d) { return s + (ix.porMateria[d.id] || []).length; }, 0);
-    return el('section', { class: 'ak-caixa ak-acervo-caixa' }, [
-      el('div', { class: 'ak-caixa-cab' }, [el('span', { class: 'ak-ti' }, UI.icone('livro')), 'Acervo por bloco', el('span', { class: 'ak-lado', text: UI.fmtNum(totalCards) + ' cards em ' + ds.length + (ds.length === 1 ? ' matéria' : ' matérias') })]),
-      el('div', { class: 'ak-acervo' }, [lista, detalhe])
+    return caixa;
+  }
+  function linhaMateria(d, ix, redesenhar) {
+    var ids = ix.porMateria[d.id] || [], c = AnkiDados.contar(ids), tem = !!ids.length, aberta = tem && abertas[d.id];
+    var ult = tem ? ultimaRevisao(ids) : null;
+    return el('div', { class: 'linha-disciplina linha-questoes linha-resumo linha-anki', style: { borderLeftColor: d.cor } }, [
+      el('div', { class: 'linha-teoria-cab' }, [
+        tem ? el('button', { type: 'button', class: 'ak-seta' + (aberta ? ' aberta' : ''), title: aberta ? 'Fechar os blocos' : 'Ver os blocos', 'aria-expanded': aberta ? 'true' : 'false',
+          onclick: function () { if (abertas[d.id]) delete abertas[d.id]; else abertas[d.id] = true; redesenhar(); } }, UI.icone('seta')) : el('span', { class: 'ak-seta-vazia' }),
+        el('span', { class: 'bolinha', style: { background: d.cor } }),
+        el('span', { class: 'linha-nome', text: d.nome }),
+        el('span', { class: 'linha-teoria-numeros' }, numeros(c))
+      ]),
+      el('div', { class: 'linha-teoria-estudo' }, [el('span', { class: 'metrica-rotulo', text: 'Última revisão' }), el('strong', { text: ult ? UI.haQuanto(ult) : '—' })]),
+      el('div', { class: 'par-botoes' }, [
+        el('button', { type: 'button', class: 'par-editar', title: 'Importar .apkg para ' + d.nome, onclick: function () { abrirImportar(d.id); } }, UI.icone('engrenagem')),
+        tem ? el('a', { class: 'par-abrir', href: '#/anki/estudar/materia/' + d.id }, [UI.icone('play'), 'Revisar matéria'])
+          : el('button', { type: 'button', class: 'par-abrir comecar', onclick: function () { abrirImportar(d.id); } }, '+ Importar')
+      ]),
+      aberta ? blocosDaMateria(d, ix) : null
     ]);
   }
-  function detalheMateria(d, ix) {
-    var ids = ix.porMateria[d.id] || [], c = AnkiDados.contar(ids), sem = ix.semBloco[d.id] || [];
-    var linhas = Dados.blocosDe(d.id).map(function (b) {
-      var bi = ix.porBloco[b.id] || [], cb = AnkiDados.contar(bi);
-      return el('div', { class: 'ak-bloco-linha' + (bi.length ? '' : ' vazio') }, [
-        el('div', null, [el('div', { class: 'ak-bloco-nome', text: b.nome }),
-          el('span', { class: 'data-fraca', text: bi.length ? bi.length + ' cards · ' + (cb.vencido ? cb.vencido + ' vencidos' : 'nada vencido') : 'sem cards' })]),
-        bi.length ? barraEstado(cb) : el('span'),
-        bi.length ? el('a', { class: 'btn btn-secundario btn-pequeno', href: '#/anki/estudar/blocos/' + b.id, text: 'Revisar o bloco' }) : el('span'),
-        el('button', { type: 'button', class: 'btn-icone', title: 'Importar .apkg para o ' + b.nome, onclick: function () { abrirImportar(d.id, b.id); } }, UI.icone('upload'))
-      ]);
-    });
-    return el('div', null, [
-      el('div', { class: 'ak-det-cab' }, [
-        el('div', null, [el('span', { class: 'ak-rotulo', text: 'Matéria selecionada' }), el('h2', { text: d.nome })]),
-        el('div', { class: 'ak-det-acoes' }, [
-          UI.botao('Importar', function () { abrirImportar(d.id); }, 'btn-secundario', 'upload'),
-          el('a', { class: 'btn btn-primario', href: '#/anki/estudar/materia/' + d.id }, [UI.icone('play'), 'Revisar a matéria'])
+  function blocosDaMateria(d, ix) {
+    var com = [], vazios = [];
+    Dados.blocosDe(d.id).forEach(function (b) { ((ix.porBloco[b.id] || []).length ? com : vazios).push(b); });
+    var sem = ix.semBloco[d.id] || [];
+    function linha(nome, ids, b) {
+      var c = AnkiDados.contar(ids);
+      var partes = [c.total + (c.total === 1 ? ' card' : ' cards'), c.novo + (c.novo === 1 ? ' novo' : ' novos')];
+      if (c.aprendendo) partes.push(c.aprendendo + ' aprendendo');
+      if (c.emdia) partes.push(c.emdia + ' em dia');
+      return el('div', { class: 'ak-bl' }, [
+        el('div', { class: 'ak-bl-nome' }, [el('strong', { text: nome }), el('span', { class: 'data-fraca', text: partes.join(' · ') }),
+          c.vencido ? el('span', { class: 'ak-venc', text: c.vencido + (c.vencido === 1 ? ' vencido' : ' vencidos') }) : null]),
+        el('div', { class: 'ak-bl-acoes' }, [
+          b ? el('a', { class: 'ak-mini', href: '#/anki/estudar/blocos/' + b.id }, [UI.icone('play'), 'Revisar']) : null,
+          b ? el('button', { type: 'button', class: 'btn-icone', title: 'Importar .apkg para o ' + b.nome, onclick: function () { abrirImportar(d.id, b.id); } }, UI.icone('upload')) : null
         ])
-      ]),
-      el('div', { class: 'ak-mini-kpis' }, [
-        mini('Novos', c.novo, 'var(--superficie-3)'), mini('Aprendendo', c.aprendendo, 'var(--amarelo)'), mini('Em dia', c.emdia, 'var(--verde)'), mini('Vencidos', c.vencido, 'var(--vermelho)')
-      ]),
-      legenda(),
-      linhas,
-      sem.length ? el('div', { class: 'ak-bloco-linha' }, [
-        el('div', null, [el('div', { class: 'ak-bloco-nome', text: 'Sem bloco' }), el('span', { class: 'data-fraca', text: sem.length + ' cards sem "Bloco NN" no baralho nem etiqueta de aula que bata com o programa' })]),
-        barraEstado(AnkiDados.contar(sem)), el('span'), el('span')
-      ]) : null
+      ]);
+    }
+    return el('div', { class: 'ak-blocos' }, [
+      com.map(function (b) { return linha(b.nome, ix.porBloco[b.id], b); }),
+      sem.length ? linha('Sem bloco', sem, null) : null,
+      vazios.length ? el('div', { class: 'ak-bl-vazios' }, ['Sem cards: ' + vazios.map(function (b) { return b.nome; }).join(', ') + ' · ',
+        el('button', { type: 'button', class: 'link', text: 'Importar para um bloco', onclick: function () { abrirImportar(d.id); } })]) : null
     ]);
   }
-  function mini(rotulo, n, cor) { return el('div', { style: { borderTopColor: cor } }, [el('span', { class: 'ak-rotulo', text: rotulo }), el('b', { text: UI.fmtNum(n) })]); }
 
   // ---------- Importação ----------
   // Janela de importação: os arquivos (um ou vários) e o destino — matéria e bloco, ou automático pelo nome do baralho.
