@@ -578,7 +578,14 @@ var AnkiDados = (function () {
       for (var k = 0; resta; k++) { resta = false; chaves.forEach(function (b) { if (porB[b][k]) { novos.push(porB[b][k]); resta = true; } }); }
     }
     if (opcoes.soVencidos) return venc;
-    return venc.concat(opcoes.semVistos ? [] : vistos, novos);
+    // Os já revisados que ainda não venceram só entram quando pedido (rotas de erros, ou "revisar mesmo assim").
+    return venc.concat(opcoes.incluirVistos ? vistos : [], novos);
+  }
+  // Cards já revisados e ainda não vencidos entre os ids, e a data do primeiro a vencer.
+  function emDiaEntre(ids) {
+    var hoje = UI.hoje(), n = 0, prox = null;
+    ids.forEach(function (id) { var p = progresso(id); if (p && p.r && p.d > hoje) { n++; if (!prox || p.d < prox) prox = p.d; } });
+    return { n: n, proxima: prox };
   }
   function errosRecentes(dias) {
     var desde = UI.somarDias(UI.hoje(), -(dias || 7)), c = estado().cards;
@@ -605,7 +612,7 @@ var AnkiDados = (function () {
     progresso: progresso, situacao: situacao, previsao: previsao, textoDias: textoDias, responder: responder, desfazer: desfazer,
     revisadosHoje: revisadosHoje, sequencia: sequencia, NOTAS: NOTAS_NOMES,
     indexar: indexar, idsDosBlocos: idsDosBlocos, idsDaMateria: idsDaMateria, contar: contar, escolherMateria: escolherMateria,
-    metaAtual: metaAtual, blocosDaEtapa: blocosDaEtapa, nomeBlocos: nomeBlocos, montarFila: montarFila,
+    metaAtual: metaAtual, blocosDaEtapa: blocosDaEtapa, nomeBlocos: nomeBlocos, montarFila: montarFila, emDiaEntre: emDiaEntre,
     errosRecentes: errosRecentes, maisDificeis: maisDificeis, vencidos: vencidos
   };
 })();

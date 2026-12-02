@@ -10,6 +10,7 @@ var Anki = (function () {
   function render(raiz, partes) {
     if (partes[0] === 'estudar') return renderEstudo(raiz, partes.slice(1));
     pararRelogio();
+    est = null; // reabrir uma revisão monta a fila de novo (sem os cards já respondidos)
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [
         el('h1', { class: 'pagina-titulo', text: 'Anki' }),
@@ -66,7 +67,7 @@ var Anki = (function () {
     var cm = AnkiDados.contar(metaIds), venc = AnkiDados.vencidos(), err = AnkiDados.errosRecentes(7), dif = AnkiDados.maisDificeis();
     var R = [
       { cor: 'var(--teal)', etq: meta ? meta.disciplina.nome + (meta.blocos.length ? ' · ' + AnkiDados.nomeBlocos(meta.blocos) : '') : 'Sem ciclo', titulo: 'Meta de agora',
-        texto: 'Cards dos blocos da etapa atual do ciclo', rodape: metaIds.length ? metaIds.length + ' cards' + (cm.vencido ? ' · ' + cm.vencido + ' vencidos' : '') : 'nenhum card destes blocos',
+        texto: 'Cards dos blocos da etapa atual do ciclo', rodape: metaIds.length ? (cm.vencido + cm.novo ? (cm.vencido + cm.novo) + ' para revisar agora' : 'tudo em dia') + ' · ' + metaIds.length + ' no total' : 'nenhum card destes blocos',
         href: metaIds.length ? '#/anki/estudar/blocos/' + meta.blocos.map(function (b) { return b.id; }).join(',') : null },
       { cor: 'var(--vermelho)', etq: 'Todas as matérias', titulo: 'Vencidos', texto: 'Cards com a revisão vencida', rodape: venc.length ? venc.length + ' a revisar' : 'nada vencido', href: venc.length ? '#/anki/estudar/vencidos' : null },
       { cor: 'var(--azul)', etq: 'Últimos 7 dias', titulo: 'Erros recentes', texto: 'Cards em que você marcou "Errei"', rodape: err.length + ' cards', href: err.length ? '#/anki/estudar/erros' : null },
@@ -318,7 +319,8 @@ var Anki = (function () {
   var est = null, relogio = null;
   function pararRelogio() { if (relogio) { clearInterval(relogio); relogio = null; } }
 
-  function definirSessao(modo, arg) {
+  // adiantar: inclui os já revisados que ainda não venceram (botão "Revisar mesmo assim").
+  function definirSessao(modo, arg, adiantar) {
     var chave = modo + '/' + (arg || ''), ids = [], titulo = '', sub = '', misturar = false, d = null;
     if (modo === 'meta' || modo === 'blocos') {
       var bs = String(arg || '').split(',').map(Dados.bloco).filter(Boolean);
@@ -333,8 +335,10 @@ var Anki = (function () {
     } else if (modo === 'vencidos') { ids = AnkiDados.vencidos(); titulo = 'Vencidos'; sub = 'Todas as matérias'; }
     else if (modo === 'erros') { ids = AnkiDados.errosRecentes(7); titulo = 'Erros recentes'; sub = 'Últimos 7 dias'; misturar = true; }
     else if (modo === 'dificeis') { ids = AnkiDados.maisDificeis(); titulo = 'Mais difíceis'; sub = 'Errados 2 vezes ou mais'; misturar = true; }
-    var fila = AnkiDados.montarFila(ids, { misturar: misturar, soVencidos: modo === 'vencidos' });
-    return { chave: chave, modo: modo, disciplina: d, titulo: titulo, sub: sub, fila: fila, total: fila.length, pos: 0, feitos: 0,
+    // Blocos, matéria e meta: vencidos e novos (o que já foi revisado volta só quando vencer). Erros recentes e mais
+    // difíceis são listas escolhidas de propósito: entram mesmo antes de vencer.
+    var fila = AnkiDados.montarFila(ids, { misturar: misturar, soVencidos: modo === 'vencidos', incluirVistos: adiantar || modo === 'erros' || modo === 'dificeis' });
+    return { chave: chave, modo: modo, disciplina: d, titulo: titulo, sub: sub, ids: ids, adiantar: !!adiantar, fila: fila, total: fila.length, pos: 0, feitos: 0,
       respondido: false, julgou: null, sorteio: {}, historico: [], inicio: Date.now(), notas: { 1: 0, 2: 0, 3: 0, 4: 0 }, repetidos: {} };
   }
 
@@ -414,9 +418,22 @@ var Anki = (function () {
     var corpo = tela.querySelector('.ak-card');
     if (corpo) { AnkiDados.resolverImagens(corpo); AnkiDados.renderizarFormulas(corpo); }
   }
+  // Botão para revisar também os que já foram revisados e ainda não venceram (adianta a revisão).
+  function botaoAdiantar(emDia) {
+    return el('button', { type: 'button', class: 'btn btn-secundario', text: 'Revisar mesmo assim (' + emDia.n + (emDia.n === 1 ? ' card' : ' cards') + ')', onclick: function () {
+      var ch = est.chave.split('/'), meta = est.modo === 'meta';
+      est = definirSessao(ch[0], ch.slice(1).join('/'), true); est.sub = (meta ? 'Revisão da meta' : est.sub) + ' · adiantada';
+      desenharEstudo();
+    } });
+  }
   function fimVazio() {
+    var emDia = AnkiDados.emDiaEntre(est.ids || []);
+    if (emDia.n) return el('div', { class: 'vazio' }, [el('p', { class: 'vazio-destaque', text: 'Tudo em dia por aqui.' }),
+      el('p', { text: (emDia.n === 1 ? 'O único card daqui já foi revisado' : 'Os ' + emDia.n + ' cards daqui já foram revisados') + ' e ainda não venceram. O primeiro volta em ' + UI.fmtData(emDia.proxima) + '. Revisar antes da hora também conta e afasta a próxima revisão.' }),
+      el('div', { class: 'vazio-acoes' }, [botaoAdiantar(emDia),
+        est.modo === 'meta' ? el('a', { class: 'btn btn-primario', href: '#/metas', onclick: function () { est = null; pararRelogio(); }, text: 'Ir para as questões' }) : el('a', { class: 'btn btn-primario', href: '#/anki', text: 'Voltar para a aba Anki' })])]);
     return el('div', { class: 'vazio' }, [el('p', { class: 'vazio-destaque', text: 'Nenhum card para revisar aqui.' }),
-      el('p', { text: est.modo === 'meta' || est.modo === 'blocos' ? 'Nenhum card importado está ligado a este bloco. Importe o .apkg do Gerador na aba Anki (o baralho precisa ter "Bloco NN" no nome ou a etiqueta Aula_NN).' : 'Tudo em dia.' }),
+      el('p', { text: est.modo === 'meta' || est.modo === 'blocos' ? 'Nenhum card importado está ligado a este bloco. Importe o .apkg do Gerador na aba Anki (escolhendo o bloco, ou com "Bloco NN" no nome do baralho / etiqueta Aula_NN).' : 'Tudo em dia.' }),
       el('div', { class: 'vazio-acoes' }, [el('a', { class: 'btn btn-secundario', href: '#/anki', text: 'Ir para a aba Anki' })])]);
   }
   function fimFila() {
@@ -671,6 +688,8 @@ var Anki = (function () {
       responder(s ? Number(s.getAttribute('data-nota')) : 3);
     }
   });
+  // Saiu da tela de estudo (por qualquer caminho): ao voltar, a fila é montada de novo.
+  window.addEventListener('hashchange', function () { if (location.hash.indexOf('#/anki/estudar') !== 0) { est = null; pararRelogio(); } });
   // Mudanças vindas da nuvem ou de outra aba: só redesenha a página inicial (a tela de estudo segue a fila montada).
   AnkiDados.aoMudar(function () { if (location.hash === '#/anki' || location.hash === '#/anki/') App.atualizar(); });
 

@@ -500,7 +500,8 @@ var Dashboard = (function () {
         el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' ' + (bs.length > 1 ? 'dos ' + Dados.nomePar({ blocos: bs }) : 'do ' + (bs[0] ? bs[0].nome : 'bloco')) + '. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.']),
         el('div', { class: 'rec-anki-acoes' }, ids.length ? [
           UI.botao('Revisar no programa (10 min)', revisar, 'btn-primario btn-anki', 'play'),
-          el('span', { class: 'data-fraca', text: ids.length + ' cards' + (c.vencido ? ' · ' + c.vencido + ' vencidos' : '') + (c.novo ? ' · ' + c.novo + ' novos' : '') })
+          el('span', { class: 'data-fraca', text: (c.vencido + c.novo ? (c.vencido + c.novo) + ' para revisar agora' + (c.vencido ? ' (' + c.vencido + ' vencidos, ' + c.novo + ' novos)' : '') : 'tudo em dia') +
+            (c.aprendendo + c.emdia ? ' · ' + (c.aprendendo + c.emdia) + ' já revisados, ainda não vencidos' : '') })
         ] : [
           el('span', { class: 'data-fraca', text: window.AnkiDados && !AnkiDados.pronto() ? 'Carregando os cards…' : 'Nenhum card do Gerador ligado a ' + (bs.length > 1 ? 'estes blocos' : 'este bloco') + ' neste aparelho. ' }),
           el('a', { href: '#/anki', text: 'Importar .apkg' })
