@@ -60,7 +60,14 @@ var AnkiDados = (function () {
   }
   function pronto() { return !!notas; }
   // Cards visíveis: os que têm ao menos uma importação não excluída (a exclusão vem também de outro aparelho, pela nuvem).
-  function todas() { return (notas || []).filter(function (n) { return !!importacaoDe(n); }); }
+  // Cards excluídos na tela de estudo também ficam de fora (mesmo importando o baralho de novo), até serem restaurados.
+  function todas() { var x = estado().excluidos; return (notas || []).filter(function (n) { return !(x[n.id] && x[n.id].x) && !!importacaoDe(n); }); }
+  // ---------- Cards excluídos ----------
+  // estado().excluidos: { idDaNota: { x: true/false, em } } (restaurar grava x: false, para a nuvem não trazer de volta a exclusão).
+  function excluirCard(id) { estado().excluidos[id] = { x: true, em: Date.now() }; Dados.salvar(); avisar(); }
+  function restaurarCard(id) { estado().excluidos[id] = { x: false, em: Date.now() }; Dados.salvar(); avisar(); }
+  function idsExcluidos() { var x = estado().excluidos; return Object.keys(x).filter(function (id) { return x[id].x && porId[id]; }); }
+  function restaurarTodos() { idsExcluidos().forEach(function (id) { estado().excluidos[id] = { x: false, em: Date.now() }; }); Dados.salvar(); avisar(); }
   function nota(id) { return porId[id] || null; }
 
   // ---------- Bibliotecas (só na importação e nas fórmulas) ----------
@@ -368,6 +375,7 @@ var AnkiDados = (function () {
     if (!a.materias) a.materias = {};
     if (!a.dias) a.dias = {};
     if (!a.importacoes) a.importacoes = {};
+    if (!a.excluidos) a.excluidos = {};
     return a;
   }
   function progresso(id) { return estado().cards[id] || null; }
@@ -589,6 +597,7 @@ var AnkiDados = (function () {
 
   return {
     carregar: carregar, pronto: pronto, todas: todas, nota: nota, aoMudar: aoMudar,
+    excluirCard: excluirCard, restaurarCard: restaurarCard, idsExcluidos: idsExcluidos, restaurarTodos: restaurarTodos,
     importar: importar, excluirImportacao: excluirImportacao, listaImportacoes: listaImportacoes, limparExcluidas: limparExcluidas,
     resolverImagens: resolverImagens, renderizarFormulas: renderizarFormulas,
     guardarArquivo: guardarArquivo, obterArquivo: obterArquivo, removerArquivo: removerArquivo,

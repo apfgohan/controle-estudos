@@ -43,7 +43,7 @@ var Dados = (function () {
       excluidas: {},
       // Aba Anki (cards do Gerador, comum a todas as fases): agenda de cada card, dias com revisão, matéria escolhida
       // à mão para cada baralho e as importações de .apkg (destino, Drive). Os cards em si ficam no aparelho (AnkiDados).
-      anki: { cards: {}, materias: {}, dias: {}, importacoes: {} },
+      anki: { cards: {}, materias: {}, dias: {}, importacoes: {}, excluidos: {} },
       // Fase de estudo: 'pre' (Pré-Edital) ou o id de um concurso (Pós-Edital). Cada fase é um espaço separado
       // (matérias, cadernos, estudos…): o ativo fica no topo destes dados e os outros em `espacos`.
       fases: { atual: 'pre', concursos: [] }, // concursos: { id, nome, esfera, banca, bancaOutra, dataProva, criadoEm }
@@ -1735,7 +1735,9 @@ var Dados = (function () {
     // Aba Anki: de cada card fica a agenda com mais revisões (a mais recente, se empatar); dos dias, a maior contagem.
     if (l.anki) {
       var ra = r.anki || (r.anki = {}), la = l.anki;
-      ['cards', 'materias', 'dias', 'importacoes'].forEach(function (k) { if (!ra[k]) ra[k] = {}; });
+      ['cards', 'materias', 'dias', 'importacoes', 'excluidos'].forEach(function (k) { if (!ra[k]) ra[k] = {}; });
+      // Cards excluídos/restaurados: vale a mudança mais recente.
+      Object.keys(la.excluidos || {}).forEach(function (id) { var a = la.excluidos[id], b = ra.excluidos[id]; if (!b || (a.em || 0) > (b.em || 0)) ra.excluidos[id] = a; });
       Object.keys(la.cards || {}).forEach(function (id) {
         var a = la.cards[id], b = ra.cards[id];
         if (!b || (a.r || 0) > (b.r || 0) || ((a.r || 0) === (b.r || 0) && (a.u || '') > (b.u || ''))) ra.cards[id] = a;

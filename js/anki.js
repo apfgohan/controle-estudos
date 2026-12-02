@@ -261,7 +261,7 @@ var Anki = (function () {
   // ---------- Importações: lista (excluir) e matéria dos baralhos importados no automático ----------
   function gerenciar() {
     var ix = AnkiDados.indexar(), gs = Object.keys(ix.grupos).map(function (k) { return ix.grupos[k]; }).sort(function (a, b) { return a.grupo.localeCompare(b.grupo, 'pt-BR'); });
-    var ds = Dados.disciplinas(), imps = AnkiDados.listaImportacoes();
+    var ds = Dados.disciplinas(), imps = AnkiDados.listaImportacoes(), excluidos = AnkiDados.idsExcluidos();
     function fmtQuando(ms) { var d = new Date(ms); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
     var linhasImp = imps.length ? imps.map(function (imp) {
       return el('div', { class: 'ak-baralho ak-imp' }, [
@@ -294,6 +294,11 @@ var Anki = (function () {
     var m = UI.modal('Importações', [
       el('p', { class: 'modal-desc', text: 'Cada arquivo importado aparece aqui, com o destino escolhido. Excluir tira do programa os cards que vieram só daquela importação.' }),
       el('div', { class: 'ak-baralhos' }, linhasImp),
+      excluidos.length ? el('div', { class: 'ak-secao-auto ak-excluidos' }, [
+        el('div', null, [el('div', { class: 'ak-rotulo', text: 'Cards excluídos na revisão' }),
+          el('span', { class: 'data-fraca', text: excluidos.length + (excluidos.length === 1 ? ' card fora das revisões' : ' cards fora das revisões') })]),
+        UI.botao('Restaurar todos', function () { AnkiDados.restaurarTodos(); m.fechar(); App.atualizar(); UI.aviso('Cards restaurados'); setTimeout(gerenciar, 0); }, 'btn-secundario btn-pequeno')
+      ]) : null,
       gs.length ? el('div', { class: 'ak-secao-auto' }, [
         el('div', { class: 'ak-rotulo', text: 'Matéria dos baralhos importados no automático' }),
         el('p', { class: 'campo-ajuda', text: 'A matéria vem do nome do baralho (ou do campo Matéria) e o bloco, de "Bloco NN" no baralho ou da etiqueta Aula_NN. Se a matéria não bater, escolha aqui.' }),
@@ -404,7 +409,8 @@ var Anki = (function () {
       el('div', null, [el('strong', { text: 'Os 10 min de Anki acabaram.' }), el('div', { class: 'data-fraca', text: 'Termine este card e vá para as questões. O cronômetro continua contando o tempo da meta.' })]),
       el('a', { class: 'btn btn-primario', href: '#/metas', onclick: function () { est = null; pararRelogio(); } }, ['Ir para as questões', UI.icone('seta')])]);
     tela.appendChild(avisoFim);
-    if (est.historico.length) tela.appendChild(el('div', { class: 'ak-desfazer' }, el('button', { type: 'button', class: 'link', text: '↶ Desfazer a última resposta (Ctrl+Z)', onclick: desfazer })));
+    if (est.historico.length) tela.appendChild(el('div', { class: 'ak-desfazer' }, el('button', { type: 'button', class: 'link', onclick: desfazer,
+      text: est.historico[est.historico.length - 1].tipo === 'excluir' ? '↶ Desfazer a exclusão do card (Ctrl+Z)' : '↶ Desfazer a última resposta (Ctrl+Z)' })));
     var corpo = tela.querySelector('.ak-card');
     if (corpo) { AnkiDados.resolverImagens(corpo); AnkiDados.renderizarFormulas(corpo); }
   }
@@ -580,7 +586,8 @@ var Anki = (function () {
     if (r) resp += linkTec(c) + notasHtml(n.id, sug);
     var lado = (aula ? 'Aula ' + aula + ' · ' : '') + (assunto || (bs[0] ? bs[0].nome : ''));
     var box = el('div', { class: 'ak-card' });
-    box.innerHTML = '<div class="ak-card-cab"><span>' + (NOMES_TIPO[n.tipo] || n.modelo).toUpperCase() + '</span><span>' + escapar(lado) + '</span></div>' +
+    box.innerHTML = '<div class="ak-card-cab"><span>' + (NOMES_TIPO[n.tipo] || n.modelo).toUpperCase() + '</span><span class="ak-card-lado">' + escapar(lado) + '</span>' +
+      '<button type="button" class="ak-excluir-card" data-excluir title="Excluir este card">' + UI.icone('lixeira').innerHTML + '</button></div>' +
       '<div class="ak-card-corpo"><div class="ak-card-assunto"><b>' + escapar(materia) + '</b>' + (assunto ? ' · ' + escapar(assunto) : '') + '</div>' + h + resp + '</div>';
     box.addEventListener('click', aoClicarCard);
     return box;
@@ -590,7 +597,28 @@ var Anki = (function () {
   function aoClicarCard(e) {
     var j = e.target.closest('[data-julgar]'); if (j) { julgar(j.getAttribute('data-julgar')); return; }
     if (e.target.closest('[data-mostrar]')) { mostrar(); return; }
-    var nb = e.target.closest('[data-nota]'); if (nb) responder(Number(nb.getAttribute('data-nota')));
+    var nb = e.target.closest('[data-nota]'); if (nb) { responder(Number(nb.getAttribute('data-nota'))); return; }
+    if (e.target.closest('[data-excluir]')) confirmarExclusao();
+  }
+  // Exclui o card mostrado agora: sai desta fila e de todas as revisões, em todos os aparelhos (mesmo importando o
+  // baralho de novo). Dá para desfazer (Ctrl+Z) ou restaurar depois em "Importações".
+  function confirmarExclusao() {
+    var id = est && est.fila[est.pos];
+    if (id == null) return;
+    UI.modal('Excluir este card?', [el('p', { text: 'Ele sai desta revisão e de todas as próximas, em todos os aparelhos, mesmo se o baralho for importado de novo. Para trazer de volta: "Desfazer" aqui ou "Restaurar" em Importações.' })], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: 'Excluir card', classe: 'btn-perigo', acao: function () { excluirAtual(); } }
+    ], { icone: 'lixeira' });
+  }
+  function excluirAtual() {
+    var id = est.fila[est.pos];
+    var antes = est.fila.slice();
+    AnkiDados.excluirCard(id);
+    est.historico.push({ tipo: 'excluir', id: id, pos: est.pos, fila: antes, respondido: est.respondido, julgou: est.julgou });
+    est.fila = est.fila.filter(function (x, i) { return i < est.pos || x !== id; });
+    est.total = est.fila.length; est.respondido = false; est.julgou = null; delete est.sorteio[id];
+    desenharEstudo();
+    UI.aviso('Card excluído');
   }
   function julgar(v) { if (!est || est.respondido) return; est.julgou = v; est.respondido = true; desenharEstudo(); }
   function mostrar() { if (!est || est.respondido) return; est.respondido = true; desenharEstudo(); }
@@ -612,6 +640,12 @@ var Anki = (function () {
   function desfazer() {
     if (!est || !est.historico.length) return;
     var h = est.historico.pop();
+    if (h.tipo === 'excluir') {
+      AnkiDados.restaurarCard(h.id);
+      est.fila = h.fila; est.total = est.fila.length; est.pos = h.pos; est.respondido = false; est.julgou = null;
+      desenharEstudo(); UI.aviso('Card restaurado');
+      return;
+    }
     AnkiDados.desfazer(h.id, h.anterior);
     est.notas[h.nota]--; est.feitos--;
     if (h.repetiu) { est.fila.pop(); delete est.repetidos[h.id]; est.total = est.fila.length; }
