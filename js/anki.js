@@ -541,6 +541,7 @@ var Anki = (function () {
   }
   function enunciado(rotulo, texto, sub) { return '<div class="ak-enunciado"><span class="ak-rotulo-enun">' + rotulo + '</span>' + texto + (sub ? '<span class="ak-sub">' + sub + '</span>' : '') + '</div>'; }
   var MOSTRAR = '<div class="ak-julgar"><button type="button" class="btn btn-primario ak-mostrar" data-mostrar>Mostrar resposta</button></div><div class="ak-dica">Espaço</div>';
+  var MOSTRAR_CE = '<div class="ak-julgar"><button type="button" class="btn btn-primario ak-mostrar" data-mostrar>Mostrar resposta</button></div><div class="ak-dica">Espaço · julgue de cabeça e depois confira</div>';
   function notasHtml(id, sugerida) {
     return '<div class="ak-notas">' + [[1, 'n1'], [2, 'n2'], [3, 'n3'], [4, 'n4']].map(function (x) {
       return '<button type="button" class="ak-nota ' + x[1] + (sugerida === x[0] ? ' sugerida' : '') + '" data-nota="' + x[0] + '"><b>' + AnkiDados.NOTAS[x[0]] + '<kbd>' + x[0] + '</kbd></b><span>próxima: ' + AnkiDados.textoDias(AnkiDados.previsao(id, x[0])) + '</span></button>';
@@ -548,7 +549,7 @@ var Anki = (function () {
   }
 
   function cartao(n) {
-    var c = {}, r = est.respondido, h = '', resp = '', sug = null;
+    var c = {}, r = est.respondido, h = '', resp = '', sug = null, gabarito = null;
     Object.keys(n.campos).forEach(function (k) { c[k] = limpo(n.campos[k]); });
     var aula = (n.tags.map(function (t) { var m = /aula[_\s-]*0*(\d+)$/i.exec(t); return m ? m[1].padStart(2, '0') : null; }).filter(Boolean)[0]);
     var x = AnkiDados.indexar().daNota[n.id], bs = x ? x.blocoIds.map(Dados.bloco).filter(Boolean) : [];
@@ -558,13 +559,13 @@ var Anki = (function () {
       var s;
       if (n.tipo === 'ce') s = est.sorteio[n.id] || (est.sorteio[n.id] = sortearCE(c.Afirmativa));
       else { var st = textoPuro(c.Status).toLowerCase(); s = { limpa: c.Enunciado, marcada: c.Enunciado, certo: st.indexOf('certo') === 0 ? true : st.indexOf('errado') === 0 ? false : null }; }
-      h = enunciado('Julgue a afirmativa', r ? s.marcada : s.limpa) + (r ? '' : s.certo == null ? MOSTRAR
-        : '<div class="ak-julgar"><button type="button" class="ak-c" data-julgar="certo">✓ Certo</button><button type="button" class="ak-e" data-julgar="errado">✕ Errado</button></div><div class="ak-dica">Teclas C e E · ou espaço para só mostrar a resposta</div>');
+      // Sem botões de julgar (versão C): julga-se de cabeça, "Mostrar resposta" revela o gabarito na cor dele
+      // (cabeçalho e ícone verdes = CERTO, vermelhos = ERRADO) e as notas de baixo dizem se acertou.
+      h = enunciado('Julgue a afirmativa', r ? s.marcada : s.limpa) + (r ? '' : MOSTRAR_CE);
       if (r) {
-        var julgou = est.julgou, acertou = julgou ? (julgou === 'certo') === s.certo : null;
-        sug = acertou === false ? 1 : acertou ? 3 : null;
-        resp = (s.certo == null ? '' : '<div class="ak-status ' + (acertou === null ? 'neutro' : acertou ? 'ok' : 'erro') + '">Gabarito: ' + (s.certo ? 'CERTO' : 'ERRADO') +
-          (julgou ? '<small>Você julgou ' + (julgou === 'certo' ? 'Certo' : 'Errado') + ': ' + (acertou ? 'acertou ✓' : 'errou ✕') + '</small>' : '') + '</div>') +
+        gabarito = s.certo;
+        resp = (s.certo == null ? '' : '<div class="ak-gab ' + (s.certo ? 'c' : 'e') + '"><div class="ak-gab-ic">' + (s.certo ? '✓' : '✕') + '</div><div><strong>' + (s.certo ? 'Certo' : 'Errado') +
+          '</strong><span>' + (s.certo ? 'A afirmativa está correta.' : 'A afirmativa está errada.') + '</span></div></div>') +
           (n.tipo === 'ce-antigo' ? bloco('Comentário', c.Comentario) + bloco('Complemento', c.Complemento, 'compl') : bloco('Aprofundamento', c.Aprofundamento, 'compl'));
       }
     } else if (n.tipo === 'desc') {
@@ -600,10 +601,11 @@ var Anki = (function () {
       h = enunciado('Pergunta', c[ks[0]] || '') + (r ? '' : MOSTRAR);
       if (r) resp = ks.slice(1).map(function (k, i) { return bloco(i ? k : 'Resposta', c[k], i ? '' : 'resp'); }).join('');
     }
-    if (r) resp += linkTec(c) + notasHtml(n.id, sug);
+    if (r) resp += linkTec(c) + (gabarito != null ? '<div class="ak-pergunta-notas">E você, acertou?</div>' : '') + notasHtml(n.id, sug);
     var lado = (aula ? 'Aula ' + aula + ' · ' : '') + (assunto || (bs[0] ? bs[0].nome : ''));
     var box = el('div', { class: 'ak-card' });
-    box.innerHTML = '<div class="ak-card-cab"><span>' + (NOMES_TIPO[n.tipo] || n.modelo).toUpperCase() + '</span><span class="ak-card-lado">' + escapar(lado) + '</span>' +
+    var corCab = gabarito == null ? '' : gabarito ? ' c' : ' e';
+    box.innerHTML = '<div class="ak-card-cab' + corCab + '"><span>' + (NOMES_TIPO[n.tipo] || n.modelo).toUpperCase() + (gabarito == null ? '' : ' · GABARITO: ' + (gabarito ? 'CERTO' : 'ERRADO')) + '</span><span class="ak-card-lado">' + escapar(lado) + '</span>' +
       '<button type="button" class="ak-excluir-card" data-excluir title="Excluir este card">' + UI.icone('lixeira').innerHTML + '</button></div>' +
       '<div class="ak-card-corpo"><div class="ak-card-assunto"><b>' + escapar(materia) + '</b>' + (assunto ? ' · ' + escapar(assunto) : '') + '</div>' + h + resp + '</div>';
     box.addEventListener('click', aoClicarCard);

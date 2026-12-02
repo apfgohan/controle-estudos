@@ -2492,3 +2492,16 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .ak-excluir-card:hover { background: rgba(255, 255, 255, .14); color: #fff; }
 .ak-excluir-card svg { width: 15px; height: 15px; }
 .ak-excluidos { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+/* Aba Anki: Certo ou Errado sem botões de julgar (versão C) — a cor é a do gabarito */
+.ak-card-cab.c { background: var(--verde); }
+.ak-card-cab.e { background: var(--vermelho); }
+.ak-gab { display: flex; align-items: center; gap: 14px; margin: 14px 0 10px; }
+.ak-gab-ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; font-weight: 900; color: #fff; flex-shrink: 0; }
+.ak-gab.c .ak-gab-ic { background: var(--verde); }
+.ak-gab.e .ak-gab-ic { background: var(--vermelho); }
+.ak-gab strong { display: block; font-size: 20px; line-height: 1.2; }
+.ak-gab.c strong { color: var(--verde-texto); }
+.ak-gab.e strong { color: var(--vermelho); }
+.ak-gab span { color: var(--texto-2); font-size: 13px; }
+.ak-pergunta-notas { text-align: center; font-size: 12.5px; color: var(--texto-2); margin-top: 14px; font-weight: 600; }
+.ak-pergunta-notas + .ak-notas { margin-top: 8px; }
