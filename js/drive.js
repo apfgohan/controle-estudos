@@ -143,7 +143,7 @@ var Drive = (function () {
   function fila() { try { return JSON.parse(localStorage.getItem(CHAVE_FILA) || '[]') || []; } catch (e) { return []; } }
   function gravarFila(f) { try { localStorage.setItem(CHAVE_FILA, JSON.stringify(f)); } catch (e) { /* tenta de novo depois */ } notificar(); }
   function enfileirar(item) {
-    var f = fila().filter(function (x) { return !(x.op === item.op && (x.aulaId ? x.aulaId === item.aulaId : x.driveId === item.driveId)); });
+    var f = fila().filter(function (x) { return !(x.op === item.op && (x.aulaId ? x.aulaId === item.aulaId : x.chave ? x.chave === item.chave : x.driveId === item.driveId)); });
     f.push(item); gravarFila(f);
     setTimeout(processar, 0);
   }
@@ -168,8 +168,32 @@ var Drive = (function () {
       return false;
     }).then(function (continuar) { processando = false; notificar(); if (continuar) return processar(); });
   }  function descartar(msg) { var e = new Error(msg); e.descartar = true; return e; }
+  // Baralhos do Anki (.apkg importados na aba Anki): sobem para a pasta "Anki" e os outros aparelhos os importam de lá.
+  function pastaAnki() {
+    return pastas().then(function (d) {
+      if (d.anki) return d.anki;
+      return api.buscarPasta('Anki', d.pasta).then(function (id) { return id || api.criarPasta('Anki', d.pasta); }).then(function (id) {
+        Dados.db.drive = Object.assign({}, Dados.db.drive, { anki: id }); Dados.salvar(); return id;
+      });
+    });
+  }
+  function enviarAnki(chave, nome) { enfileirar({ op: 'anki', chave: chave, nome: nome }); }
+  function baixarAnki(driveId) {
+    var pronto = temToken() ? Promise.resolve() : pedirAcesso(false);
+    return pronto.then(function () { return api.baixar(driveId); });
+  }
   function executar(item) {
     if (item.op === 'apagar') return api.lixeira(item.driveId);
+    if (item.op === 'anki') {
+      return Promise.all([pastaAnki(), AnkiDados.obterArquivo(item.nome)]).then(function (r) {
+        if (!r[1]) throw descartar('O baralho não está mais neste aparelho');
+        return api.enviar(r[1].blob, item.nome, r[0], 'application/octet-stream').then(function (id) {
+          var velho = AnkiDados.arquivoEnviado(item.chave, id);
+          if (velho) api.lixeira(velho).catch(function () {});
+          return AnkiDados.removerArquivo(item.nome);
+        });
+      });
+    }
     var x = Dados.aula(item.aulaId);
     if (!x || !x.aula.arquivo) return Promise.reject(descartar('Aula sem PDF'));
     if (x.aula.arquivo.driveId) return Promise.resolve(); // já está no Drive
@@ -242,7 +266,7 @@ var Drive = (function () {
 
   return {
     configurado: configurado, ligado: ligado, temToken: temToken, pedirAcesso: pedirAcesso, desconectar: desconectar, aoMudar: aoMudar,
-    enviarPdf: enviarPdf, apagar: apagar, processar: processar, enviarPdfsDoAparelho: enviarPdfsDoAparelho, baixarPdf: baixarPdf,
+    enviarPdf: enviarPdf, apagar: apagar, enviarAnki: enviarAnki, baixarAnki: baixarAnki, processar: processar, enviarPdfsDoAparelho: enviarPdfsDoAparelho, baixarPdf: baixarPdf,
     copiaDiaria: copiaDiaria, listarCopias: listarCopias, baixarTexto: baixarTexto, situacao: situacao,
     _api: api // para os testes trocarem as chamadas por um Drive simulado
   };

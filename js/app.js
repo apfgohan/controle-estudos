@@ -8,6 +8,7 @@ var App = (function () {
     estatisticas: Estatisticas.render,
     historico: Historico.render,
     resumos: Resumos.render,
+    anki: Anki.render,
     backup: Backup.render,
     configuracoes: Configuracoes.render,
     leitor: Leitor.render

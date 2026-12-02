@@ -101,7 +101,10 @@ var Sessao = (function () {
         el('strong', { text: 'Os ' + MINUTOS_ANKI_ANTES + ' min de revisão no Anki acabaram.' }),
         el('p', { class: 'modal-desc', text: 'Comece agora as questões' + (d ? ' de ' + d.nome : '') + '. O cronômetro continua contando o tempo da meta.' })
       ])])
-    ], [{ texto: 'Começar as questões', classe: 'btn-primario' }], { icone: 'caderno2' });
+    ], [{ texto: 'Começar as questões', classe: 'btn-primario', acao: function () {
+      // Revisando na aba Anki: volta para a meta (as questões).
+      if (location.hash.indexOf('#/anki/estudar') === 0) location.hash = '#/metas';
+    } }], { icone: 'caderno2' });
   }
 
   function conferirAviso() {
@@ -782,8 +785,15 @@ var Sessao = (function () {
     UI.aviso('Cronômetro iniciado. Clique em "Finalizar" no topo quando terminar.');
   }
 
+  // Para a aba Anki: o cronômetro da meta está na fase dos 10 min de Anki antes das questões?
+  function estadoAnki() {
+    var ativo = !!(cron && cron.contexto && cron.contexto.ankiAntes);
+    return { ativo: ativo, segundos: ativo ? segundosCron() : 0, limite: MINUTOS_ANKI_ANTES * 60, feito: ativo && !!cron.ankiFeito, rodando: ativo && !!cron.inicio,
+      disciplinaId: ativo ? cron.contexto.disciplinaId : null };
+  }
+
   return {
-    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; },
+    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki,
     descrever: descrever, seloTipo: seloTipo, confirmarExclusao: confirmarExclusao
   };
 })();

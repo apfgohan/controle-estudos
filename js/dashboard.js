@@ -470,10 +470,7 @@ var Dashboard = (function () {
       ]),
       el('div', { class: 'rec-principal' }, [
         el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
-        ankiAntes ? el('div', { class: 'rec-anki' }, [
-          UI.icone('cartas'),
-          el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' do assunto do bloco. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.'])
-        ]) : null,
+        ankiAntes ? recAnki(d, atual, op) : null,
         resumoAviso,
         detalhe
       ]),
@@ -484,6 +481,32 @@ var Dashboard = (function () {
       ]),
       el('div', { class: 'rec-progresso data-fraca', text: feitas + ' de ' + plano.itens.length + ' etapas concluídas · ' + (plano.questoesPdf ? 'questões do PDF (o TEC entra no Modo Revisão)' : plano.numBaterias + ' baterias por bloco') })
     ]));
+  }
+
+  // Quadro dos 10 min de Anki antes das questões, com a revisão no próprio programa (aba Anki): os cards dos blocos
+  // da etapa, juntos (bateria → o bloco; erros de um par → os 2 blocos; erros de todos → todos; PDF → os blocos da parte).
+  function recAnki(d, atual, op) {
+    var bs = atual.tipo === 'erros' ? atual.par.blocos : atual.blocos ? atual.blocos : atual.bloco ? [atual.bloco] : [];
+    var ids = window.AnkiDados ? AnkiDados.idsDosBlocos(bs.map(function (b) { return b.id; })) : [];
+    var c = ids.length ? AnkiDados.contar(ids) : null;
+    var href = '#/anki/estudar/meta/' + bs.map(function (b) { return b.id; }).join(',');
+    function revisar() {
+      if (!Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op));
+      location.hash = href;
+    }
+    return el('div', { class: 'rec-anki' }, [
+      UI.icone('cartas'),
+      el('div', null, [
+        el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' ' + (bs.length > 1 ? 'dos ' + Dados.nomePar({ blocos: bs }) : 'do ' + (bs[0] ? bs[0].nome : 'bloco')) + '. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.']),
+        el('div', { class: 'rec-anki-acoes' }, ids.length ? [
+          UI.botao('Revisar no programa (10 min)', revisar, 'btn-primario btn-anki', 'play'),
+          el('span', { class: 'data-fraca', text: ids.length + ' cards' + (c.vencido ? ' · ' + c.vencido + ' vencidos' : '') + (c.novo ? ' · ' + c.novo + ' novos' : '') })
+        ] : [
+          el('span', { class: 'data-fraca', text: window.AnkiDados && !AnkiDados.pronto() ? 'Carregando os cards…' : 'Nenhum card do Gerador ligado a ' + (bs.length > 1 ? 'estes blocos' : 'este bloco') + ' neste aparelho. ' }),
+          el('a', { href: '#/anki', text: 'Importar .apkg' })
+        ])
+      ])
+    ]);
   }
 
   // Quadro "Aproveite para aprimorar o resumo" (erros de todos os blocos e favoritadas), com o atalho para o resumo.
