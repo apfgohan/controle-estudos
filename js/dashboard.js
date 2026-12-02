@@ -571,80 +571,84 @@ var Dashboard = (function () {
     ], { icone: 'link' });
   }
 
+  // Recomendação do Modo Revisão, enxuta: título com a pílula do andamento, o "?" com a explicação (abre ao clicar),
+  // os cadernos em cartõezinhos lado a lado e uma linha só com o "Em seguida" e a volta.
+  function botaoTec(c) {
+    if (c.link) return el('a', { class: 'rc-tec', href: c.link, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir "' + c.nome + '" no TEC' }, [UI.icone('externo'), 'TEC']);
+    return el('button', { type: 'button', class: 'rc-tec', title: 'Colar o link do caderno "' + c.nome + '"', onclick: function () { colarLink(c); } }, [UI.icone('link'), 'Colar link']);
+  }
+  function cartaoRec(nome, info, rodapeEsq, direita, classe) {
+    return el('div', { class: 'rc-cartao' + (classe ? ' ' + classe : ''), title: nome }, [
+      el('span', { class: 'rc-nome', text: nome }),
+      info ? el('div', { class: 'rc-info-linha', text: info }) : null,
+      el('div', { class: 'rc-linha' }, [rodapeEsq || el('span'), direita || null])
+    ]);
+  }
+
   function recomendacaoRevisao(d) {
     var plano = Dados.planoRevisao(d.id);
-    var etapa = plano.etapa, detalhe, acao, op = null, metaAtual = null;
+    var etapa = plano.etapa, detalhe = [], ajuda = '', pilula = '', op = null, metaAtual = null;
 
     if (etapa === 'simulado') {
       var cs = plano.simuladosMeta, porProva = plano.sistemaSimulado === 'prova', tipo = Dados.tipoSimulado(plano.tipoSimulado);
+      ajuda = porProva ? 'Um caderno por prova: a meta junta as provas da lista até somar pelo menos ' + plano.minimoSimulado + ' questões.'
+        : 'Um caderno de ' + plano.minimoSimulado + ' questões por volta. ' + (tipo ? 'Área da vez: ' + tipo[1] + ' (' + tipo[2] + '). ' : '') + 'A fila vai da Área Fiscal para Fiscal e Controle e por fim Todas as áreas.';
+      pilula = plano.somaSimulado + '/' + plano.minimoSimulado + ' questões';
       if (!cs.length) {
-        detalhe = el('p', { class: 'data-fraca' }, [plano.simulados.length ? 'Todos os cadernos de simulado cadastrados já foram resolvidos. ' : 'Ainda não há cadernos de simulado. ',
+        detalhe.push(el('p', { class: 'data-fraca' }, [plano.simulados.length ? 'Todos os cadernos de simulado cadastrados já foram resolvidos. ' : 'Ainda não há cadernos de simulado. ',
           linkQuestoes(d, 'Cadastre ' + (porProva ? 'as próximas provas' : 'o próximo') + ' na pasta "' + Dados.NOME_PASTA_SIMULADO + '"'),
-          porProva ? ' (um caderno por prova, somando pelo menos ' + plano.minimoSimulado + ' questões).' : ' (' + plano.minimoSimulado + ' questões' + (tipo ? ', ' + tipo[2] : '') + ').']);
+          porProva ? ' (um caderno por prova, somando pelo menos ' + plano.minimoSimulado + ' questões).' : ' (' + plano.minimoSimulado + ' questões' + (tipo ? ', ' + tipo[2] : '') + ').']));
       } else if (cs.some(function (c) { return !c.totalQuestoes; })) {
-        detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões de ' + cs.filter(function (c) { return !c.totalQuestoes; }).map(function (c) { return '"' + c.nome + '"'; }).join(', ') + ' ', linkQuestoes(d, 'em Questões'), '.']);
+        detalhe.push(el('p', { class: 'data-fraca' }, ['Informe o total de questões de ' + cs.filter(function (c) { return !c.totalQuestoes; }).map(function (c) { return '"' + c.nome + '"'; }).join(', ') + ' ', linkQuestoes(d, 'em Questões'), '.']));
       } else {
         var falta = plano.minimoSimulado - plano.somaSimulado;
-        detalhe = el('div', { class: 'rec-bateria' }, cs.map(function (c) {
-          var f = plano.feitasDe(c);
-          return el('div', null, [
-            el('div', { class: 'rec-bateria-linha' }, [cadernoComLink(c), el('span', { class: 'rec-faltam', text: textoFaltam(f, c.totalQuestoes, porProva ? 'desta prova' : 'deste caderno') })]),
-            f ? UI.barra(f / c.totalQuestoes * 100) : null
-          ]);
-        }).concat([
-          !porProva && tipo ? el('p', { class: 'data-fraca', text: 'Área da vez: ' + tipo[1] + ' (' + tipo[2] + '). A fila vai da Área Fiscal para Fiscal e Controle e por fim Todas as áreas.' }) : null,
-          porProva && plano.simuladosMetaTotal < falta ? el('p', { class: 'data-fraca' }, ['As provas cadastradas somam ' + plano.simuladosMetaTotal + ' de ' + falta + ' questões: ', linkQuestoes(d, 'cadastre mais provas'), '.']) : null,
-          plano.somaSimulado ? el('p', { class: 'data-fraca', text: 'Nesta volta: ' + plano.somaSimulado + ' de no mínimo ' + plano.minimoSimulado + ' questões de simulado concluídas.' }) : null
-        ]));
+        detalhe.push(el('div', { class: 'rc-grade' }, cs.map(function (c) {
+          var f = plano.feitasDe(c), t = Dados.tipoSimulado(c.tipoSimulado);
+          return cartaoRec(c.nome, (porProva ? '' : t ? t[1] + ' · ' : '') + c.totalQuestoes + ' questões',
+            el('span', { class: 'rc-forte', text: f ? 'Faltam ' + Math.max(0, c.totalQuestoes - f) : 'Não iniciado' }), botaoTec(c));
+        })));
+        if (porProva && plano.simuladosMetaTotal < falta) detalhe.push(el('p', { class: 'data-fraca' }, ['As provas cadastradas somam ' + plano.simuladosMetaTotal + ' de ' + falta + ' questões: ', linkQuestoes(d, 'cadastre mais provas'), '.']));
         op = { tipo: 'questoes', cadernoIds: cs.map(function (c) { return c.id; }) };
       }
     } else if (etapa === 'duvidas' || etapa === 'erros2x') {
       var f = plano.favoritas[etapa];
       metaAtual = plano.metasFav + 1;
+      var deMetas = plano.metasFavMeta || Dados.METAS_FAVORITAS[etapa] || 1;
+      pilula = deMetas > 1 ? 'Meta ' + metaAtual + ' de ' + deMetas : '';
+      ajuda = 'O caderno muda o tempo todo (entram e saem questões): resolva o que houver nele nesta meta, não precisa terminá-lo. Cada sessão lançada com ele conta 1 meta. ' +
+        'Aproveite para aprimorar o resumo: a cada questão errada ou com dúvida, registre no resumo o ponto que causou o erro (regra, exceção, pegadinha).';
       if (!f) {
-        detalhe = el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[etapa].toLowerCase() + '. ',
-          linkQuestoes(d, 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"'), '.']);
+        detalhe.push(el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[etapa].toLowerCase() + '. ',
+          linkQuestoes(d, 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"'), '.']));
       } else {
-        detalhe = el('div', { class: 'rec-bateria' }, [
-          avisoResumo(d, etapa === 'duvidas' ? 'As dúvidas mostram o que o resumo ainda não explica bem.' : 'Os erros repetidos mostram o que o resumo precisa reforçar.'),
-          el('div', { class: 'rec-bateria-linha' }, [cadernoComLink(f), el('span', { class: 'rec-faltam', text: 'Meta ' + metaAtual + ' de ' + plano.metasFavMeta })]),
-          el('p', { class: 'data-fraca', text: 'O caderno muda o tempo todo (entram e saem questões): resolva o que houver nele nesta meta, não precisa terminá-lo. Cada sessão lançada com ele conta 1 meta.' })
-        ]);
+        detalhe.push(el('div', { class: 'rc-grade' }, [
+          cartaoRec(f.nome, 'Resolva o que houver no caderno', el('span', { class: 'rc-forte', text: 'Favoritadas' }), botaoTec(f)),
+          cartaoRec('Resumo de ' + d.nome, 'Registre o ponto de cada erro ou dúvida', el('span'), el('a', { class: 'rc-tec', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir']))
+        ]));
         op = { tipo: 'questoes', cadernoIds: [f.id] };
       }
     } else if (etapa === 'resumo') {
-      // Ler e complementar o resumo do programa com as questões comentadas do Caderno de Resumo (TEC).
       var cr = plano.cadernoResumo;
-      detalhe = el('div', { class: 'rec-bateria' }, [
-        el('div', { class: 'rec-bateria-linha' }, [el('a', { class: 'btn btn-ler', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir o resumo']),
-          cr ? cadernoComLink(cr) : null]),
-        el('p', { class: 'data-fraca', text: 'Leia o resumo e complemente-o com o que ficou guardado no Caderno de Resumo do TEC (questões feitas antes, com os seus comentários). O objetivo não é resolver as questões dele, e sim levar os pontos para o resumo. Ao lançar a meta, a etapa fica concluída.' })
-      ]);
+      ajuda = 'Leia o resumo e complemente-o com o que ficou guardado no Caderno de Resumo do TEC (questões feitas antes, com os seus comentários). O objetivo não é resolver as questões dele, e sim levar os pontos para o resumo. Ao lançar a meta, a etapa fica concluída.';
+      detalhe.push(el('div', { class: 'rc-grade' }, [
+        cartaoRec('Resumo de ' + d.nome, 'Ler e complementar', el('span'), el('a', { class: 'rc-tec', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir'])),
+        cr ? cartaoRec(cr.nome, 'Questões comentadas (não é para resolver)', el('span'), botaoTec(cr)) : null
+      ]));
       op = { tipo: 'teoria', resumo: true };
     } else {
       // Os 3 assuntos da meta: um caderno do TEC (10 a 15 questões) para cada, criado pelo programa (falta só o link).
       var trio = plano.trio || [];
       var feitos = trio.filter(function (a) { return a.concluido; }).length;
       function pct1(v) { return UI.fmtPct(Math.round(v * 10) / 10); }
-      detalhe = el('div', { class: 'rec-bateria' }, [
-        el('ol', { class: 'fracos-meta' }, trio.map(function (a) {
-          return el('li', { class: a.concluido ? 'feito' : '' }, [
-            el('div', { class: 'fracos-meta-nome' }, [a.concluido ? UI.icone('check') : null, el('span', { text: a.nome })]),
-            a.caminho && a.caminho.length ? el('div', { class: 'fracos-meta-caminho', text: a.caminho.join(' › ') }) : null,
-            el('div', { class: 'fracos-meta-num' }, [
-              a.feitas != null ? el('span', { class: 'pct-erro ' + (a.classe || ''), text: pct1(a.pctErro) + ' de erro' }) : null,
-              a.feitas != null ? el('span', { text: a.erros + ' erros em ' + a.feitas }) : null,
-              a.relevancia != null ? el('span', { text: 'incidência ' + pct1(a.relevancia) }) : null,
-              a.questoes ? el('span', { text: a.questoes + ' lançadas' }) : null,
-              el('span', { class: a.concluido ? 'txt-ok' : '', text: a.concluido ? 'caderno terminado' : 'caderno pendente' })
-            ]),
-            a.caderno && !a.concluido ? el('div', { class: 'fracos-meta-link' }, cadernoComLink(a.caderno, true)) : null
-          ]);
-        })),
-        el('p', { class: 'data-fraca', text: 'Os cadernos já estão criados na pasta "' + Dados.NOME_PASTA_FRACOS + '": monte no TEC um caderno de 10 a 15 questões de cada assunto e cole o link. Ao lançar, marque "Terminei o caderno" no assunto concluído; a meta volta até os 3 terminarem.' }),
-        trio.length ? el('span', { class: 'rec-faltam', text: feitos + ' de ' + trio.length + ' cadernos terminados' }) : null,
-        trio.length ? UI.barra(feitos / trio.length * 100) : null
-      ]);
+      pilula = feitos + '/' + trio.length + ' cadernos';
+      ajuda = 'Os cadernos já estão criados na pasta "' + Dados.NOME_PASTA_FRACOS + '": monte no TEC um caderno de 10 a 15 questões de cada assunto e cole o link. Ao lançar, marque "Terminei o caderno" no assunto concluído; a meta volta até os 3 terminarem.';
+      detalhe.push(el('div', { class: 'rc-grade' }, trio.map(function (a, i) {
+        var info = [a.feitas != null ? a.erros + ' erros em ' + a.feitas : null, a.relevancia != null ? 'incid. ' + pct1(a.relevancia) : null, a.questoes ? a.questoes + ' lançadas' : null].filter(Boolean).join(' · ');
+        return cartaoRec((i + 1) + '. ' + a.nome, info,
+          a.concluido ? el('span', { class: 'rc-forte txt-ok' }, [UI.icone('check'), 'Terminado'])
+            : a.feitas != null ? el('span', { class: 'rc-forte pct-erro ' + (a.classe || ''), text: pct1(a.pctErro) + ' de erro' }) : el('span'),
+          a.caderno && !a.concluido ? botaoTec(a.caderno) : null, a.concluido ? 'feito' : '');
+      })));
       op = { tipo: 'revisao' };
     }
 
@@ -654,16 +658,20 @@ var Dashboard = (function () {
       : prox.tipo === 'simulado' ? (prox.caderno ? 'Resolver o simulado "' + prox.caderno.nome + '"' : 'Resolver mais um simulado (cadastre um novo)')
       : textoEtapaRevisao(prox.tipo, plano, prox.tipo === 'duvidas' ? prox.meta : null);
     if (etapa === 'resumo') textoDepois = 'Nova volta: ' + textoEtapaRevisao('simulado', plano).replace(/^R/, 'r').replace(/^C/, 'c');
-    return comMeta(op, d, el('div', { class: 'recomendacao rec-revisao rec-' + (etapa === 'simulado' ? 'simulado' : etapa === 'fracos' ? 'erros' : etapa === 'resumo' ? 'resumo' : 'favoritas') }, [
-      el('div', { class: 'rec-topo' }, [UI.icone(etapa === 'fracos' ? 'alerta' : etapa === 'resumo' ? 'livro' : 'caderno2'), el('span', { class: 'rec-rotulo', text: 'Recomendação' })]),
-      el('div', { class: 'rec-principal' }, [el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano, etapa === 'duvidas' ? metaAtual : null) }), detalhe]),
-      acao && [].concat(acao).some(Boolean) ? el('div', { class: 'rec-rodape' }, acao) : null,
-      el('div', { class: 'rec-depois' }, [
-        el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
-        el('span', { text: textoDepois })
+    var textoAjuda = ajuda ? el('p', { class: 'rc-ajuda', hidden: true, text: ajuda }) : null;
+    return comMeta(op, d, el('div', { class: 'recomendacao rec-revisao rc-compacta rec-' + (etapa === 'simulado' ? 'simulado' : etapa === 'fracos' ? 'erros' : etapa === 'resumo' ? 'resumo' : 'favoritas') }, [
+      el('div', { class: 'rc-cab' }, [
+        el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano) }),
+        pilula ? el('span', { class: 'rc-pilula', text: pilula }) : null,
+        textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null
       ]),
-      el('div', { class: 'rec-progresso data-fraca', text: 'Volta ' + plano.rodada + ' do Modo Revisão · ' + plano.simuladosConcluidos +
-        (plano.simuladosConcluidos === 1 ? ' simulado concluído' : ' simulados concluídos') })
+      textoAjuda,
+      detalhe,
+      el('div', { class: 'rc-rodape' }, [
+        el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
+        el('span', { text: textoDepois }),
+        el('span', { class: 'rc-volta', text: '· volta ' + plano.rodada + ' · ' + plano.simuladosConcluidos + (plano.simuladosConcluidos === 1 ? ' simulado concluído' : ' simulados concluídos') })
+      ])
     ]));
   }
 
@@ -742,9 +750,9 @@ var Dashboard = (function () {
     if (e.tipo === 'simulado') {
       cor = 'simulado';
       nome = 'Simulado';
-      var c = e.caderno;
-      if (e.porProva && e.cadernos && e.cadernos.length > 1) sub = (e.feitas ? e.feitas + '/' : '') + e.total + ' questões · ' + e.cadernos.length + ' provas';
-      else sub = !c ? 'Cadastrar novo' : (e.feitas && c.totalQuestoes ? e.feitas + '/' + c.totalQuestoes + ' · ' : '') + c.nome;
+      var c = e.cadernos && e.cadernos[0];
+      if (e.cadernos && e.cadernos.length > 1) sub = e.cadernos.length + (e.porProva ? ' provas · ' : ' cadernos · ') + (estado !== 'feita' && e.feitas ? e.feitas + '/' : '') + e.total + ' questões' + (e.semCaderno ? ' · cadastrar mais' : '');
+      else sub = !c ? 'Cadastrar novo' : (estado !== 'feita' && e.feitas && c.totalQuestoes ? e.feitas + '/' + c.totalQuestoes + ' · ' : '') + c.nome;
     } else if (e.tipo === 'resumo') {
       cor = 'resumo';
       nome = 'Resumo';
@@ -765,15 +773,41 @@ var Dashboard = (function () {
     ]);
   }
 
+  // Bloquinhos de uma volta (feitas + o que falta), com os simulados seguidos juntos num bloquinho só:
+  // é 1 meta que apresenta vários simulados (provas, ou cadernos por área).
+  function bloquinhosDaVolta(feitas, faltam, porProva) {
+    var itens = feitas.map(function (e) { return { e: e, estado: 'feita' }; })
+      .concat((faltam || []).map(function (e, i) { return { e: e, estado: i ? '' : 'atual' }; }));
+    var saida = [];
+    itens.forEach(function (it) {
+      var ant = saida[saida.length - 1];
+      if (it.e.tipo !== 'simulado') { saida.push(it); return; }
+      var cads = it.e.cadernos || (it.e.caderno ? [it.e.caderno] : []);
+      var feitasQ = it.estado === 'feita' ? cads.reduce(function (s, c) { return s + (c.totalQuestoes || 0); }, 0) : it.e.feitas || 0;
+      if (!ant || !ant.junto) {
+        ant = { junto: true, estado: it.estado, e: { tipo: 'simulado', porProva: porProva || it.e.porProva, cadernos: [], feitas: 0, total: 0, semCaderno: false } };
+        saida.push(ant);
+      }
+      cads.forEach(function (c) { if (ant.e.cadernos.indexOf(c) < 0) { ant.e.cadernos.push(c); ant.e.total += c.totalQuestoes || 0; } });
+      ant.e.feitas += feitasQ;
+      if (!cads.length) ant.e.semCaderno = true;
+      if (it.e.porProva) ant.e.porProva = true;
+      if (it.estado === 'atual') ant.estado = 'atual';
+      else if (it.estado === '' && ant.estado === 'feita') ant.estado = 'atual';
+    });
+    return saida.map(function (it) { return bloquinhoRevisao(it.e, it.estado); });
+  }
+
   function gradeRevisao(d) {
     var p = Dados.planoRevisao(d.id);
     var dessaVolta = p.historico.filter(function (e) { return e.rodada === p.rodada; });
-    var total = dessaVolta.length + p.faltam.length;
     p.faltam.forEach(function (e) {
       if (e.tipo === 'fracos' && p.etapa === 'fracos') e.progresso = p.fracosQuestoes + '/' + p.metaQuestoes + ' questões · ' + Object.keys(p.fracosAssuntos).length + '/' + p.metaAssuntos + ' assuntos';
     });
     var voltas = [];
     for (var v = 1; v <= p.rodada; v++) voltas.push(v);
+    var blocosAtual = bloquinhosDaVolta(dessaVolta, p.faltam, p.sistemaSimulado === 'prova'), total = blocosAtual.length;
+    var prontas = blocosAtual.filter(function (b) { return b.classList.contains('feita'); }).length;
     function grupo(titulo, contagem, blocos) {
       return el('div', { class: 'processo-grupo' }, [
         el('div', { class: 'processo-grupo-topo' }, [el('span', { text: titulo }), el('span', { class: 'data-fraca', text: contagem })]),
@@ -782,18 +816,16 @@ var Dashboard = (function () {
     }
     return el('div', { class: 'processo' }, [
       el('div', { class: 'processo-resumo' }, [
-        el('strong', { text: 'Volta ' + p.rodada + ': ' + dessaVolta.length + ' de ' + total + ' etapas concluídas' }),
+        el('strong', { text: 'Volta ' + p.rodada + ': ' + prontas + ' de ' + total + ' etapas concluídas' }),
         el('span', { class: 'data-fraca', text: p.simuladosConcluidos + ' de ' + p.simulados.length + (p.simulados.length === 1 ? ' simulado' : ' simulados') })
       ]),
-      UI.barra(total ? dessaVolta.length / total * 100 : 0),
+      UI.barra(total ? prontas / total * 100 : 0),
       el('div', { class: 'processo-legenda' }, [['simulado', 'Simulado'], ['favoritas', 'Favoritadas'], ['erros', 'Pontos fracos']].map(function (x) {
         return el('span', { class: 'etapa-' + x[0] }, [el('i'), x[1]]);
       })),
       voltas.reverse().map(function (n) {
-        var feitas = p.historico.filter(function (e) { return e.rodada === n; });
-        var blocos = feitas.map(function (e) { return bloquinhoRevisao(e, 'feita'); });
-        if (n !== p.rodada) return grupo('Volta ' + n, 'Concluída', blocos);
-        return grupo('Volta ' + n + ' (atual)', feitas.length + '/' + total, blocos.concat(p.faltam.map(function (e, i) { return bloquinhoRevisao(e, i ? '' : 'atual'); })));
+        if (n === p.rodada) return grupo('Volta ' + n + ' (atual)', prontas + '/' + total, blocosAtual);
+        return grupo('Volta ' + n, 'Concluída', bloquinhosDaVolta(p.historico.filter(function (e) { return e.rodada === n; }), [], p.sistemaSimulado === 'prova'));
       })
     ]);
   }
@@ -804,14 +836,14 @@ var Dashboard = (function () {
     if (modo.modo === 'revisao') {
       var p = Dados.planoRevisao(d.id);
       var feitas = p.historico.filter(function (e) { return e.rodada === p.rodada; });
-      var total = feitas.length + p.faltam.length;
       p.faltam.forEach(function (e) {
         if (e.tipo === 'fracos' && p.etapa === 'fracos' && e.trio) e.progresso = e.trio.filter(function (a) { return a.concluido; }).length + '/' + e.trio.length + ' cadernos';
       });
+      var blocosR = bloquinhosDaVolta(feitas, p.faltam, p.sistemaSimulado === 'prova');
+      var prontasR = blocosR.filter(function (b) { return b.classList.contains('feita'); }).length;
       return el('div', { class: 'processo-grupo proxima-andamento' }, [
-        el('div', { class: 'processo-grupo-topo' }, [el('span', { text: 'Volta ' + p.rodada + ' do Modo Revisão' }), el('span', { class: 'data-fraca', text: feitas.length + '/' + total })]),
-        el('div', { class: 'processo-etapas' }, feitas.map(function (e) { return bloquinhoRevisao(e, 'feita'); })
-          .concat(p.faltam.map(function (e, i) { return bloquinhoRevisao(e, i ? '' : 'atual'); })))
+        el('div', { class: 'processo-grupo-topo' }, [el('span', { text: 'Volta ' + p.rodada + ' do Modo Revisão' }), el('span', { class: 'data-fraca', text: prontasR + '/' + blocosR.length })]),
+        el('div', { class: 'processo-etapas' }, blocosR)
       ]);
     }
     var plano = modo.plano;
