@@ -2556,3 +2556,21 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .rc-rodape { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; font-size: 12.5px; color: var(--texto-2); border-top: 1px solid var(--tipo-borda); padding-top: 7px; }
 .rc-volta { color: var(--texto-3); }
 @media (max-width: 640px) { .rc-grade { grid-template-columns: 1fr; } .rc-cartao .rc-nome { min-height: 0; } }
+
+/* Lançar meta do Modo Revisão: questões por assunto em tabela (Assunto · Erro · Acertos · Erros · Terminei) */
+.tabela-assuntos { display: block; padding: 0; gap: 0; }
+.tabela-assuntos table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.tabela-assuntos th { position: sticky; top: 0; z-index: 1; text-align: left; padding: 7px 8px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-3); background: var(--superficie-2); border-bottom: 1px solid var(--borda); }
+.tabela-assuntos td { padding: 6px 8px; border-bottom: 1px solid var(--borda); vertical-align: middle; }
+.tabela-assuntos tr:last-child td { border-bottom: 0; }
+.tabela-assuntos .ta-c { text-align: center; width: 1%; white-space: nowrap; }
+.tabela-assuntos .ta-assunto { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tabela-assuntos .ta-assunto .revisao-nome { font-weight: 600; }
+.tabela-assuntos tr.ta-grupo td { padding: 5px 8px; background: var(--superficie-2); font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-3); }
+.tabela-assuntos tr.revisto .revisao-nome { color: var(--texto-3); text-decoration: line-through; }
+.tabela-assuntos .selo-erro { min-width: 52px; font-size: 12px; padding: 2px 8px; }
+.tabela-assuntos input.ta-num { width: 60px; min-width: 0; padding: 5px 6px; text-align: center; border: 1px solid var(--borda); border-radius: 9px; background: var(--superficie-2); }
+.tabela-assuntos input.ta-check { width: 17px; height: 17px; cursor: pointer; }
+.ta-tec { font-size: 12px; font-weight: 600; text-decoration: none; color: var(--azul-escuro); }
+.ta-tec:hover { text-decoration: underline; }
+@media (max-width: 560px) { .tabela-assuntos th, .tabela-assuntos td { padding: 5px 4px; } .tabela-assuntos input.ta-num { width: 46px; } .tabela-assuntos th { font-size: 10px; } }

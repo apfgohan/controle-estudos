@@ -572,37 +572,40 @@ var Sessao = (function () {
     } else if (!fracos.length) {
       lista = el('p', { class: 'aviso-suave aviso-ok', text: 'Nenhum assunto desta disciplina com 20% de erro ou mais nas Estatísticas.' });
     } else {
-      lista = el('div', { class: 'lista-assuntos' }, fracos.map(function (t, i) {
+      // Tabela com colunas fixas: Assunto · Erro · Acertos · Erros · Terminei (só nos assuntos da meta).
+      var temMeta = fracos.some(function (t) { return t.meta; });
+      var linhas = [];
+      fracos.forEach(function (t, i) {
         var v = est.assuntos[t.chave] || { nome: t.nome, acertos: '', erros: '', finalizado: false };
         function numero(campo, rotulo) {
-          return el('label', { class: 'assunto-num' }, [
-            el('span', { text: rotulo }),
-            el('input', { type: 'number', min: 0, step: 1, value: v[campo], oninput: function (e) {
-              v[campo] = e.target.value;
-              est.assuntos[t.chave] = v;
-              atualizarTotal();
-            } })
-          ]);
+          return el('input', { type: 'number', class: 'ta-num', min: 0, step: 1, value: v[campo], 'aria-label': rotulo + ' · ' + t.nome, oninput: function (e) {
+            v[campo] = e.target.value;
+            est.assuntos[t.chave] = v;
+            atualizarTotal();
+          } });
         }
-        var titulo = t.meta && (i === 0) ? el('div', { class: 'assuntos-grupo', text: 'Assuntos da meta · um caderno de 10 a 15 questões de cada' })
-          : !t.meta && i > 0 && fracos[i - 1].meta ? el('div', { class: 'assuntos-grupo', text: 'Outros pontos fracos (opcional)' }) : null;
-        var terminei = t.meta ? el('label', { class: 'opcao-check assunto-terminei', title: 'O assunto sai da meta e só volta a ser avaliado com o histórico do mês' }, [
-          el('input', { type: 'checkbox', checked: !!v.finalizado, onchange: function (e) { v.finalizado = e.target.checked; est.assuntos[t.chave] = v; } }),
-          'Terminei o caderno'
-        ]) : null;
-        return el('div', null, [titulo, el('div', { class: 'assunto-linha' + (t.meta ? ' assunto-meta' : '') + (t.revisto && !est.assuntos[t.chave] ? ' revisto' : '') }, [
-          el('div', { class: 'revisao-assunto' }, [
+        var grupo = t.meta && i === 0 ? 'Assuntos da meta · um caderno de 10 a 15 questões de cada'
+          : !t.meta && i > 0 && fracos[i - 1].meta ? 'Outros pontos fracos (opcional)' : null;
+        if (grupo) linhas.push(el('tr', { class: 'ta-grupo' }, el('td', { colspan: temMeta ? 5 : 4, text: grupo })));
+        linhas.push(el('tr', { class: (t.meta ? 'ta-meta' : '') + (t.revisto && !est.assuntos[t.chave] ? ' revisto' : '') }, [
+          el('td', { class: 'ta-assunto' }, [
             el('span', { class: 'revisao-nome', text: t.nome }),
             t.caminho && t.caminho.length ? el('span', { class: 'revisao-caminho', text: t.caminho.join(' › ') }) : null,
             t.revisto && !est.assuntos[t.chave] ? el('span', { class: 'revisao-caminho', text: 'já revisto' }) : null,
-            t.caderno && t.caderno.link ? el('a', { class: 'revisao-caminho', href: t.caderno.link, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir o caderno no TEC ↗' }) : null
+            t.caderno && t.caderno.link ? el('a', { class: 'ta-tec', href: t.caderno.link, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir no TEC ↗' }) : null
           ]),
-          t.pctErro != null && t.feitas != null ? Estatisticas.seloErro(t) : null,
-          numero('acertos', 'Acertos'),
-          numero('erros', 'Erros'),
-          terminei
-        ])]);
-      }));
+          el('td', { class: 'ta-c' }, t.pctErro != null && t.feitas != null ? Estatisticas.seloErro(t) : null),
+          el('td', { class: 'ta-c' }, numero('acertos', 'Acertos')),
+          el('td', { class: 'ta-c' }, numero('erros', 'Erros')),
+          temMeta ? el('td', { class: 'ta-c' }, t.meta ? el('input', { type: 'checkbox', class: 'ta-check', checked: !!v.finalizado, title: 'Terminei o caderno: o assunto sai da meta e só volta a ser avaliado com o histórico do mês',
+            'aria-label': 'Terminei o caderno · ' + t.nome, onchange: function (e) { v.finalizado = e.target.checked; est.assuntos[t.chave] = v; } }) : null) : null
+        ]));
+      });
+      lista = el('div', { class: 'lista-assuntos tabela-assuntos' }, el('table', null, [
+        el('thead', null, el('tr', null, [el('th', { text: 'Assunto' }), el('th', { class: 'ta-c', text: 'Erro' }), el('th', { class: 'ta-c', text: 'Acertos' }),
+          el('th', { class: 'ta-c', text: 'Erros' }), temMeta ? el('th', { class: 'ta-c', text: 'Terminei' }) : null])),
+        el('tbody', null, linhas)
+      ]));
     }
     atualizarTotal();
 
@@ -610,7 +613,7 @@ var Sessao = (function () {
       el('div', { class: 'campo' }, [
         el('div', { class: 'revisao-cabecalho' }, [el('span', { class: 'campo-rotulo', text: 'Questões por assunto (pontos fracos das Estatísticas)' }), total]),
         lista,
-        fracos.length ? el('span', { class: 'campo-ajuda', text: 'Lance quantas questões resolveu de cada assunto. Marque "Terminei o caderno" quando concluir o assunto: ele sai da meta e só volta a ser avaliado com o histórico do mês; se continuar fraco, pode voltar a ser recomendado.' }) : null
+        fracos.length ? el('span', { class: 'campo-ajuda', text: 'Lance quantas questões resolveu de cada assunto. Marque "Terminei" quando concluir o caderno do assunto: ele sai da meta e só volta a ser avaliado com o histórico do mês; se continuar fraco, pode voltar a ser recomendado.' }) : null
       ]),
       est.travado ? null : el('div', { class: 'campo-rotulo rotulo-cadernos', text: 'Outras questões desta revisão (opcional)' })
     ].concat(est.travado ? [] : areaQuestoes(est, redesenhar));
