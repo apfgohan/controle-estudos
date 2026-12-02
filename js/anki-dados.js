@@ -53,12 +53,14 @@ var AnkiDados = (function () {
       notas = lista || []; porId = {};
       notas.forEach(function (n) { porId[n.id] = n; });
       carregando = null;
-      return notas;
+      migrarLegado();
+      return limparExcluidas().then(function () { return notas; });
     }, function (e) { carregando = null; notas = []; porId = {}; console.error(e); return notas; });
     return carregando;
   }
   function pronto() { return !!notas; }
-  function todas() { return notas || []; }
+  // Cards visíveis: os que têm ao menos uma importação não excluída (a exclusão vem também de outro aparelho, pela nuvem).
+  function todas() { return (notas || []).filter(function (n) { return !!importacaoDe(n); }); }
   function nota(id) { return porId[id] || null; }
 
   // ---------- Bibliotecas (só na importação e nas fórmulas) ----------
@@ -215,10 +217,64 @@ var AnkiDados = (function () {
     });
   }
 
-  // Guarda o que veio do .apkg. Reimportar o mesmo baralho atualiza o texto (mesma nota = mesmo GUID) e mantém o progresso.
-  function importar(arquivo, aoProgresso) {
+  // ---------- Importações ----------
+  // Cada arquivo importado é uma importação, com destino: matéria e bloco escolhidos (ou automático, pelo nome do baralho).
+  // Um bloco pode receber vários arquivos. Excluir uma importação tira os cards que só vieram dela (o progresso fica
+  // guardado: importando de novo, eles voltam de onde pararam). A lista fica em Dados.db.anki.importacoes (vai para a
+  // nuvem): { id: { nome, tamanho, cards, em, disciplinaId, blocoId, driveId, excluida } }; cada nota guarda imps: [ids].
+  function novoIdImp() { return 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function importacoes() { return estado().importacoes; }
+  function importacao(id) { var r = importacoes()[id]; return r && !r.excluida ? r : null; }
+  // A importação que vale para a nota: a mais recente que não foi excluída (sem registro ainda, conta como válida).
+  function importacaoDe(n) {
+    var ims = n.imps || [], todas = importacoes();
+    for (var i = ims.length - 1; i >= 0; i--) {
+      var r = todas[ims[i]];
+      if (!r) return { id: ims[i] };
+      if (!r.excluida) return Object.assign({ id: ims[i] }, r);
+    }
+    return null;
+  }
+  // Cards importados antes das importações existirem (versão 2026-12-01c): uma importação automática por arquivo.
+  function migrarLegado() {
+    var semImp = (notas || []).filter(function (n) { return !n.imps; });
+    if (!semImp.length) return;
+    var porArq = {};
+    semImp.forEach(function (n) { var a = n.arquivo || 'Importação anterior'; (porArq[a] || (porArq[a] = [])).push(n); });
+    Object.keys(porArq).forEach(function (a) {
+      var id = 'leg' + hex(a).slice(0, 240);
+      if (!importacoes()[id]) importacoes()[id] = { nome: a, tamanho: 0, cards: porArq[a].length, em: porArq[a][0].importadoEm || Date.now(), disciplinaId: null, blocoId: null, driveId: null };
+      porArq[a].forEach(function (n) { n.imps = [id]; });
+    });
+    Dados.salvar();
+    transacao(NOTAS, 'readwrite', function (t) { var l = t.objectStore(NOTAS); semImp.forEach(function (n) { l.put(n); }); }).catch(function (e) { console.error(e); });
+  }
+  // Apaga deste aparelho os cards cujas importações foram todas excluídas (aqui ou em outro aparelho).
+  function limparExcluidas() {
+    var sair = [], mudar = [];
+    (notas || []).forEach(function (n) {
+      if (!n.imps || !n.imps.length) return;
+      var vivas = n.imps.filter(function (id) { var r = importacoes()[id]; return !r || !r.excluida; });
+      if (!vivas.length) sair.push(n); else if (vivas.length !== n.imps.length) { n.imps = vivas; mudar.push(n); }
+    });
+    if (!sair.length && !mudar.length) return Promise.resolve();
+    return transacao(NOTAS, 'readwrite', function (t) {
+      var l = t.objectStore(NOTAS);
+      sair.forEach(function (n) { l.delete(n.id); });
+      mudar.forEach(function (n) { l.put(n); });
+    }).then(function () {
+      var fora = {}; sair.forEach(function (n) { fora[n.id] = true; delete porId[n.id]; });
+      notas = notas.filter(function (n) { return !fora[n.id]; });
+      avisar();
+    }).catch(function (e) { console.error(e); });
+  }
+
+  // Guarda o que veio do .apkg. destino: { disciplinaId, blocoId } (vazio = automático); impId: o da importação que veio
+  // do Google Drive (outro aparelho). A mesma nota (mesmo GUID) é atualizada, sem duplicar, e mantém o progresso.
+  function importar(arquivo, aoProgresso, destino, impId) {
+    destino = destino || {};
     return Promise.all([lerApkg(arquivo, aoProgresso), carregar()]).then(function (r) {
-      var x = r[0], novos = 0, alterados = 0, iguais = 0, agora = Date.now();
+      var x = r[0], novos = 0, alterados = 0, iguais = 0, agora = Date.now(), id = impId || novoIdImp();
       x.notas.forEach(function (n) {
         var antiga = porId[n.id];
         if (!antiga) novos++;
@@ -227,6 +283,7 @@ var AnkiDados = (function () {
         n.importadoEm = antiga ? antiga.importadoEm : agora;
         n.atualizadoEm = agora;
         n.arquivo = arquivo.name || '';
+        n.imps = (antiga && antiga.imps ? antiga.imps.filter(function (i) { return i !== id; }) : []).concat([id]);
       });
       if (aoProgresso) aoProgresso('Guardando ' + x.notas.length + ' cards…');
       return transacao([NOTAS, MIDIA], 'readwrite', function (t) {
@@ -237,20 +294,29 @@ var AnkiDados = (function () {
         x.notas.forEach(function (n) { if (!porId[n.id]) notas.push(n); else notas[notas.indexOf(porId[n.id])] = n; porId[n.id] = n; });
         x.midia.forEach(function (m) { if (urls[m.nome]) { URL.revokeObjectURL(urls[m.nome]); delete urls[m.nome]; } });
         if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+        var ant = importacoes()[id];
+        importacoes()[id] = { nome: arquivo.name || 'baralho.apkg', tamanho: arquivo.size || 0, cards: x.notas.length, em: ant ? ant.em : agora,
+          disciplinaId: destino.disciplinaId || null, blocoId: destino.blocoId || null, driveId: ant ? ant.driveId || null : null };
+        Dados.salvar();
         avisar();
-        return { total: x.notas.length, novos: novos, alterados: alterados, iguais: iguais, imagens: x.midia.length, ids: x.notas.map(function (n) { return n.id; }) };
+        return { id: id, total: x.notas.length, novos: novos, alterados: alterados, iguais: iguais, imagens: x.midia.length, ids: x.notas.map(function (n) { return n.id; }) };
       });
     });
   }
-
-  // Apaga os cards de um baralho (o progresso fica guardado: reimportar o mesmo baralho volta de onde parou).
-  function apagarNotas(ids) {
-    var mapa = {}; ids.forEach(function (id) { mapa[id] = true; });
-    return transacao(NOTAS, 'readwrite', function (t) { var l = t.objectStore(NOTAS); ids.forEach(function (id) { l.delete(id); }); }).then(function () {
-      notas = notas.filter(function (n) { return !mapa[n.id]; });
-      ids.forEach(function (id) { delete porId[id]; });
-      avisar();
-    });
+  function excluirImportacao(id) {
+    var r = importacoes()[id];
+    if (!r) return Promise.resolve();
+    if (r.driveId && window.Drive && Drive.configurado()) Drive.apagar(r.driveId);
+    importacoes()[id] = { nome: r.nome, excluida: true, em: Date.now() };
+    Dados.salvar();
+    removerArquivo(id).catch(function () {});
+    return limparExcluidas().then(avisar);
+  }
+  function listaImportacoes() {
+    var t = importacoes(), cont = {};
+    (notas || []).forEach(function (n) { var i = importacaoDe(n); if (i) cont[i.id] = (cont[i.id] || 0) + 1; });
+    return Object.keys(t).filter(function (k) { return !t[k].excluida; }).map(function (k) { return Object.assign({ id: k, ativos: cont[k] || 0 }, t[k]); })
+      .sort(function (a, b) { return (b.em || 0) - (a.em || 0); });
   }
 
   // ---------- Imagens ----------
@@ -276,40 +342,32 @@ var AnkiDados = (function () {
   function guardarArquivo(nome, blob) { return transacao(ARQS, 'readwrite', function (t) { return t.objectStore(ARQS).put({ nome: nome, blob: blob, em: Date.now() }); }); }
   function obterArquivo(nome) { return transacao(ARQS, 'readonly', function (t) { return t.objectStore(ARQS).get(nome); }).then(function (r) { return r || null; }); }
   function removerArquivo(nome) { return transacao(ARQS, 'readwrite', function (t) { return t.objectStore(ARQS).delete(nome); }); }
-  // Baralhos no Drive (lista na nuvem, comum aos aparelhos) e quais já foram importados neste aparelho.
+  // Importações no Drive (a lista vai na nuvem, comum aos aparelhos) e quais já foram importadas neste aparelho.
   function importadosAqui() { try { return JSON.parse(localStorage.getItem(CHAVE_DRIVE_LOCAL) || '{}') || {}; } catch (e) { return {}; } }
-  function marcarImportadoAqui(driveId) { var m = importadosAqui(); m[driveId] = Date.now(); try { localStorage.setItem(CHAVE_DRIVE_LOCAL, JSON.stringify(m)); } catch (e) { /* tenta de novo depois */ } }
-  function arquivosNoDrive() {
-    var a = estado().arquivos;
-    return Object.keys(a).map(function (k) { return Object.assign({ chave: k }, a[k]); }).filter(function (x) { return x.driveId; });
+  function marcarImportadoAqui(impId) { var m = importadosAqui(); m[impId] = Date.now(); try { localStorage.setItem(CHAVE_DRIVE_LOCAL, JSON.stringify(m)); } catch (e) { /* tenta de novo depois */ } }
+  function pendentesDoDrive() {
+    var aqui = importadosAqui(), tem = {};
+    (notas || []).forEach(function (n) { (n.imps || []).forEach(function (i) { tem[i] = true; }); });
+    return listaImportacoes().filter(function (x) { return x.driveId && !aqui[x.id] && !tem[x.id]; });
   }
-  function pendentesDoDrive() { var aqui = importadosAqui(); return arquivosNoDrive().filter(function (x) { return !aqui[x.driveId]; }); }
-  function chaveArquivo(nome) { return 'a' + hex(String(nome).toLowerCase()).slice(0, 120); }
-  function registrarArquivo(nome, tamanho, cards) {
-    var a = estado().arquivos, k = chaveArquivo(nome), antigo = a[k];
-    a[k] = { nome: nome, tamanho: tamanho || 0, cards: cards || 0, em: Date.now(), driveId: null, antigoDriveId: antigo && antigo.driveId ? antigo.driveId : (antigo && antigo.antigoDriveId) || null };
+  function arquivoEnviado(impId, driveId) {
+    var r = importacoes()[impId];
+    if (!r || r.excluida) return false; // excluída enquanto enviava: o arquivo do Drive vai para a lixeira
+    r.driveId = driveId;
     Dados.salvar();
-    return k;
-  }
-  function arquivoEnviado(chave, driveId) {
-    var a = estado().arquivos[chave];
-    if (!a) return null;
-    var velho = a.antigoDriveId;
-    a.driveId = driveId; a.antigoDriveId = null;
-    Dados.salvar();
-    marcarImportadoAqui(driveId);
-    return velho; // a versão anterior do mesmo baralho vai para a lixeira do Drive
+    marcarImportadoAqui(impId);
+    return true;
   }
 
   // ---------- Progresso (Dados.db.anki) ----------
   // cards: { idDaNota: { d: próxima revisão, i: intervalo (dias), f: facilidade, r: revisões, e: erros, u: última, ue: último erro, n: última nota } }
-  // materias: { grupoDoBaralho: disciplinaId | 'nenhuma' } ; dias: { 'AAAA-MM-DD': cards revisados } ; arquivos: baralhos no Drive
+  // materias: { grupoDoBaralho: disciplinaId | 'nenhuma' } ; dias: { 'AAAA-MM-DD': cards revisados } ; importacoes: ver acima
   function estado() {
     var db = Dados.db, a = db.anki || (db.anki = {});
     if (!a.cards) a.cards = {};
     if (!a.materias) a.materias = {};
     if (!a.dias) a.dias = {};
-    if (!a.arquivos) a.arquivos = {};
+    if (!a.importacoes) a.importacoes = {};
     return a;
   }
   function progresso(id) { return estado().cards[id] || null; }
@@ -436,13 +494,19 @@ var AnkiDados = (function () {
     if (indice && indiceDe === marca) return indice;
     var r = { porBloco: {}, porMateria: {}, semBloco: {}, grupos: {}, daNota: {} }, memo = {};
     todas().forEach(function (n) {
-      var g = grupoDe(n), mc = n.campos.Materia || n.campos.Titulo || '';
-      if (!(g in memo)) memo[g] = materiaDoGrupo(g, mc);
-      var d = memo[g];
-      var gr = r.grupos[g] || (r.grupos[g] = { grupo: g, nome: nomeDoGrupo(g), materiaCampo: mc, disciplina: d, auto: materiaAutomatica(g, mc), ids: [] });
-      gr.ids.push(n.id);
+      // Destino escolhido na importação: o bloco (e a matéria dele) ou só a matéria (bloco pelo baralho/etiqueta).
+      var imp = importacaoDe(n), bEsc = imp && imp.blocoId ? Dados.bloco(imp.blocoId) : null;
+      var dEsc = bEsc ? Dados.disciplina(bEsc.disciplinaId) : imp && imp.disciplinaId ? Dados.disciplina(imp.disciplinaId) : null;
+      var d = dEsc;
+      if (!d) {
+        var g = grupoDe(n), mc = n.campos.Materia || n.campos.Titulo || '';
+        if (!(g in memo)) memo[g] = materiaDoGrupo(g, mc);
+        d = memo[g];
+        var gr = r.grupos[g] || (r.grupos[g] = { grupo: g, nome: nomeDoGrupo(g), materiaCampo: mc, disciplina: d, auto: materiaAutomatica(g, mc), ids: [] });
+        gr.ids.push(n.id);
+      }
       if (!d) { r.daNota[n.id] = { disciplinaId: null, blocoIds: [] }; return; }
-      var bs = blocosDaNota(n, d);
+      var bs = bEsc ? [bEsc] : blocosDaNota(n, d);
       (r.porMateria[d.id] || (r.porMateria[d.id] = [])).push(n.id);
       if (!bs.length) (r.semBloco[d.id] || (r.semBloco[d.id] = [])).push(n.id);
       bs.forEach(function (b) { (r.porBloco[b.id] || (r.porBloco[b.id] = [])).push(n.id); });
@@ -525,9 +589,10 @@ var AnkiDados = (function () {
 
   return {
     carregar: carregar, pronto: pronto, todas: todas, nota: nota, aoMudar: aoMudar,
-    importar: importar, apagarNotas: apagarNotas, resolverImagens: resolverImagens, renderizarFormulas: renderizarFormulas,
+    importar: importar, excluirImportacao: excluirImportacao, listaImportacoes: listaImportacoes, limparExcluidas: limparExcluidas,
+    resolverImagens: resolverImagens, renderizarFormulas: renderizarFormulas,
     guardarArquivo: guardarArquivo, obterArquivo: obterArquivo, removerArquivo: removerArquivo,
-    registrarArquivo: registrarArquivo, arquivoEnviado: arquivoEnviado, pendentesDoDrive: pendentesDoDrive, marcarImportadoAqui: marcarImportadoAqui,
+    arquivoEnviado: arquivoEnviado, pendentesDoDrive: pendentesDoDrive, marcarImportadoAqui: marcarImportadoAqui,
     progresso: progresso, situacao: situacao, previsao: previsao, textoDias: textoDias, responder: responder, desfazer: desfazer,
     revisadosHoje: revisadosHoje, sequencia: sequencia, NOTAS: NOTAS_NOMES,
     indexar: indexar, idsDosBlocos: idsDosBlocos, idsDaMateria: idsDaMateria, contar: contar, escolherMateria: escolherMateria,

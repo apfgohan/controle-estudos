@@ -2463,3 +2463,24 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
   .ak-julgar .ak-c, .ak-julgar .ak-e { min-width: 0; flex: 1; }
   .ak-aviso-fim { flex-wrap: wrap; }
 }
+
+/* Aba Anki: importação por matéria e bloco, lista de importações */
+.ak-det-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ak-bloco-linha { grid-template-columns: minmax(0, 1fr) 200px 130px 34px; }
+.ak-bloco-linha .btn-icone { width: 32px; height: 32px; }
+.ak-bloco-linha .btn-icone .icone { width: 16px; height: 16px; }
+.ak-arquivos { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; }
+.ak-arquivo { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie-2); font-size: 13.5px; }
+.ak-arquivo > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ak-arquivo .icone { width: 16px; height: 16px; color: var(--azul-escuro); }
+.ak-baralho.ak-imp { grid-template-columns: minmax(0, 1fr) auto; }
+.ak-excluir-imp { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12.5px; color: var(--vermelho); }
+.ak-excluir-imp .icone { width: 15px; height: 15px; }
+.ak-secao-auto { margin-top: 16px; padding-top: 12px; border-top: 2px solid var(--borda); }
+.ak-secao-auto .ak-baralho { grid-template-columns: minmax(0, 1fr) 260px; }
+@media (max-width: 600px) {
+  .ak-bloco-linha { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .ak-secao-auto .ak-baralho { grid-template-columns: minmax(0, 1fr); }
+}
+.ak-baralhos { max-height: none; overflow: visible; flex-shrink: 0; }
+.ak-secao-auto { flex-shrink: 0; }

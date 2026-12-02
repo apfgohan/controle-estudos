@@ -16,8 +16,8 @@ var Anki = (function () {
         el('div', { class: 'pagina-subtitulo', text: 'Cards do Gerador de Anki ligados aos blocos · revisões pontuais (a agenda daqui não conversa com a do Anki)' })
       ]),
       el('div', { class: 'pagina-acoes' }, [
-        UI.botao('Baralhos', gerenciar, 'btn-secundario', 'engrenagem'),
-        UI.botao('Importar .apkg', escolherArquivos, 'btn-primario', 'upload')
+        UI.botao('Importações', gerenciar, 'btn-secundario', 'engrenagem'),
+        UI.botao('Importar .apkg', function () { abrirImportar(); }, 'btn-primario', 'upload')
       ])
     ]));
     var caixa = el('div');
@@ -37,8 +37,8 @@ var Anki = (function () {
     if (!total) {
       caixa.appendChild(el('div', { class: 'vazio' }, [
         el('p', { class: 'vazio-destaque', text: 'Nenhum card importado neste aparelho.' }),
-        el('p', { text: 'No Anki, exporte o baralho do Gerador (Arquivo › Exportar › "Pacote de baralho do Anki (.apkg)", com as mídias) e importe aqui. Os cards se ligam sozinhos às matérias e aos blocos pelo nome do baralho.' }),
-        el('div', { class: 'vazio-acoes' }, UI.botao('Importar .apkg', escolherArquivos, 'btn-primario', 'upload'))
+        el('p', { text: 'No Anki, exporte o baralho do Gerador (Arquivo › Exportar › "Pacote de baralho do Anki (.apkg)", com as mídias) e importe aqui, escolhendo a matéria e o bloco (ou deixe no automático, pelo nome do baralho). Um bloco pode receber vários arquivos.' }),
+        el('div', { class: 'vazio-acoes' }, UI.botao('Importar .apkg', function () { abrirImportar(); }, 'btn-primario', 'upload'))
       ]));
       return;
     }
@@ -126,13 +126,17 @@ var Anki = (function () {
         el('div', null, [el('div', { class: 'ak-bloco-nome', text: b.nome }),
           el('span', { class: 'data-fraca', text: bi.length ? bi.length + ' cards · ' + (cb.vencido ? cb.vencido + ' vencidos' : 'nada vencido') : 'sem cards' })]),
         bi.length ? barraEstado(cb) : el('span'),
-        bi.length ? el('a', { class: 'btn btn-secundario btn-pequeno', href: '#/anki/estudar/blocos/' + b.id, text: 'Revisar o bloco' }) : el('span')
+        bi.length ? el('a', { class: 'btn btn-secundario btn-pequeno', href: '#/anki/estudar/blocos/' + b.id, text: 'Revisar o bloco' }) : el('span'),
+        el('button', { type: 'button', class: 'btn-icone', title: 'Importar .apkg para o ' + b.nome, onclick: function () { abrirImportar(d.id, b.id); } }, UI.icone('upload'))
       ]);
     });
     return el('div', null, [
       el('div', { class: 'ak-det-cab' }, [
         el('div', null, [el('span', { class: 'ak-rotulo', text: 'Matéria selecionada' }), el('h2', { text: d.nome })]),
-        el('a', { class: 'btn btn-primario', href: '#/anki/estudar/materia/' + d.id }, [UI.icone('play'), 'Revisar a matéria'])
+        el('div', { class: 'ak-det-acoes' }, [
+          UI.botao('Importar', function () { abrirImportar(d.id); }, 'btn-secundario', 'upload'),
+          el('a', { class: 'btn btn-primario', href: '#/anki/estudar/materia/' + d.id }, [UI.icone('play'), 'Revisar a matéria'])
+        ])
       ]),
       el('div', { class: 'ak-mini-kpis' }, [
         mini('Novos', c.novo, 'var(--superficie-3)'), mini('Aprendendo', c.aprendendo, 'var(--amarelo)'), mini('Em dia', c.emdia, 'var(--verde)'), mini('Vencidos', c.vencido, 'var(--vermelho)')
@@ -141,20 +145,72 @@ var Anki = (function () {
       linhas,
       sem.length ? el('div', { class: 'ak-bloco-linha' }, [
         el('div', null, [el('div', { class: 'ak-bloco-nome', text: 'Sem bloco' }), el('span', { class: 'data-fraca', text: sem.length + ' cards sem "Bloco NN" no baralho nem etiqueta de aula que bata com o programa' })]),
-        barraEstado(AnkiDados.contar(sem)), el('span')
+        barraEstado(AnkiDados.contar(sem)), el('span'), el('span')
       ]) : null
     ]);
   }
   function mini(rotulo, n, cor) { return el('div', { style: { borderTopColor: cor } }, [el('span', { class: 'ak-rotulo', text: rotulo }), el('b', { text: UI.fmtNum(n) })]); }
 
   // ---------- Importação ----------
-  function escolherArquivos() {
-    var inp = el('input', { type: 'file', accept: '.apkg,.colpkg', multiple: true, hidden: true });
-    inp.addEventListener('change', function () { var fs = Array.prototype.slice.call(inp.files || []); inp.remove(); if (fs.length) importarArquivos(fs); });
-    document.body.appendChild(inp);
-    inp.click();
+  // Janela de importação: os arquivos (um ou vários) e o destino — matéria e bloco, ou automático pelo nome do baralho.
+  function abrirImportar(disciplinaId, blocoId) {
+    var arquivos = [];
+    var lista = el('div', { class: 'ak-arquivos' });
+    var entrada = el('input', { type: 'file', accept: '.apkg', multiple: true, hidden: true, onchange: function () {
+      Array.prototype.forEach.call(entrada.files || [], function (f) { if (!arquivos.some(function (a) { return a.name === f.name && a.size === f.size; })) arquivos.push(f); });
+      entrada.value = ''; desenharLista();
+    } });
+    function desenharLista() {
+      lista.innerHTML = '';
+      if (!arquivos.length) { lista.appendChild(el('p', { class: 'data-fraca', text: 'Nenhum arquivo escolhido.' })); return; }
+      arquivos.forEach(function (f, i) {
+        lista.appendChild(el('div', { class: 'ak-arquivo' }, [UI.icone('cartas'), el('span', { text: f.name }), el('span', { class: 'data-fraca', text: Math.max(1, Math.round(f.size / 1024)) + ' KB' }),
+          el('button', { type: 'button', class: 'btn-icone', title: 'Tirar da lista', onclick: function () { arquivos.splice(i, 1); desenharLista(); } }, UI.icone('lixeira'))]));
+      });
+    }
+    var materia = el('select', { onchange: function () { desenharBlocos(); } }, [el('option', { value: '', text: 'Automático (pelo nome do baralho)' })]
+      .concat(Dados.disciplinas().map(function (d) { return el('option', { value: d.id, text: d.nome }); })));
+    materia.value = disciplinaId || '';
+    var bloco = el('select');
+    function desenharBlocos() {
+      var d = materia.value;
+      bloco.innerHTML = '';
+      bloco.appendChild(el('option', { value: '', text: d ? 'Automático (pelo baralho ou etiqueta Aula_NN)' : '—' }));
+      if (d) Dados.blocosDe(d).forEach(function (b) {
+        var aulas = (b.materiais || []).map(function (a) { return a.nome; }).join(' · ');
+        bloco.appendChild(el('option', { value: b.id, text: b.nome + (aulas ? ' — ' + aulas.slice(0, 70) : '') }));
+      });
+      bloco.disabled = !d;
+      bloco.value = d && blocoId && Dados.bloco(blocoId) && Dados.bloco(blocoId).disciplinaId === d ? blocoId : '';
+    }
+    desenharBlocos(); desenharLista();
+    var erro = el('div', { class: 'erro-form', hidden: true });
+    var m = UI.modal('Importar .apkg', [
+      el('p', { class: 'modal-desc', text: 'No Anki: Arquivo › Exportar › "Pacote de baralho do Anki (.apkg)", com as mídias. Pode escolher vários arquivos para o mesmo destino; um bloco pode receber quantos arquivos quiser.' }),
+      el('div', { class: 'campo' }, [el('span', { class: 'campo-rotulo', text: 'Arquivos' }), lista,
+        el('div', null, UI.botao('Escolher arquivos…', function () { entrada.click(); }, 'btn-secundario', 'upload')), entrada]),
+      el('div', { class: 'campos-linha' }, [UI.campo('Matéria', materia), UI.campo('Bloco', bloco)]),
+      el('p', { class: 'campo-ajuda', text: 'No automático, a matéria vem do nome do baralho e o bloco, de "Bloco NN" no baralho ou da etiqueta Aula_NN. Escolhendo o bloco, todos os cards dos arquivos vão para ele.' }),
+      erro
+    ], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: 'Importar', classe: 'btn-primario', acao: function () {
+        if (!arquivos.length) { erro.textContent = 'Escolha pelo menos um arquivo .apkg.'; erro.hidden = false; return false; }
+        var dest = { disciplinaId: materia.value || null, blocoId: bloco.value || null };
+        setTimeout(function () { importarArquivos(arquivos.slice(), dest); }, 0);
+      } }
+    ], { icone: 'upload' });
+    m.caixa.classList.add('modal-largo');
   }
-  function importarArquivos(arquivos, origemDrive) {
+  function textoDestino(imp) {
+    var b = imp.blocoId ? Dados.bloco(imp.blocoId) : null, d = b ? Dados.disciplina(b.disciplinaId) : imp.disciplinaId ? Dados.disciplina(imp.disciplinaId) : null;
+    if (imp.blocoId && !b) return 'Bloco excluído do programa';
+    if (b) return (d ? d.nome + ' · ' : '') + b.nome;
+    if (d) return d.nome + ' · blocos pelo baralho';
+    return 'Automático (pelo nome do baralho)';
+  }
+  // destino: { disciplinaId, blocoId } ; doDrive: as importações (de outro aparelho) baixadas do Google Drive, na ordem dos arquivos.
+  function importarArquivos(arquivos, destino, doDrive) {
     var texto = el('p', { class: 'modal-desc', text: 'Preparando…' });
     var m = UI.modal('Importando os cards', [el('div', { class: 'ak-importando' }, [el('span', { class: 'ak-girando' }), texto])], [], { icone: 'upload' });
     var resultados = [];
@@ -162,18 +218,16 @@ var Anki = (function () {
     arquivos.forEach(function (f, i) {
       cadeia = cadeia.then(function () {
         var pre = arquivos.length > 1 ? '(' + (i + 1) + ' de ' + arquivos.length + ') ' + f.name + ': ' : '';
-        return AnkiDados.importar(f, function (t) { texto.textContent = pre + t; }).then(function (r) {
-          r.arquivo = f.name; resultados.push(r);
-          // Com o Google Drive ligado, o .apkg sobe para lá e os outros aparelhos importam sozinhos.
-          if (!origemDrive && Drive.configurado() && Drive.ligado()) {
-            var chave = AnkiDados.registrarArquivo(f.name, f.size, r.total);
-            return AnkiDados.guardarArquivo(f.name, f).then(function () { Drive.enviarAnki(chave, f.name); });
-          }
-          if (origemDrive) AnkiDados.marcarImportadoAqui(origemDrive[i]);
+        var rec = doDrive ? doDrive[i] : null, dest = rec ? { disciplinaId: rec.disciplinaId, blocoId: rec.blocoId } : destino;
+        return AnkiDados.importar(f, function (t) { texto.textContent = pre + t; }, dest, rec ? rec.id : null).then(function (r) {
+          r.arquivo = f.name; r.destino = textoDestino(dest || {}); resultados.push(r);
+          if (rec) { AnkiDados.marcarImportadoAqui(rec.id); return; }
+          // Com o Google Drive ligado, o .apkg sobe para lá e os outros aparelhos importam com o mesmo destino.
+          if (Drive.configurado() && Drive.ligado()) return AnkiDados.guardarArquivo(r.id, f).then(function () { Drive.enviarAnki(r.id, f.name); });
         }, function (e) { resultados.push({ arquivo: f.name, erro: e.message || String(e) }); });
       });
     });
-    return cadeia.then(function () { m.fechar(); App.atualizar(); resumoImportacao(resultados, !!origemDrive); });
+    return cadeia.then(function () { m.fechar(); App.atualizar(); resumoImportacao(resultados, !!doDrive); });
   }
   function resumoImportacao(rs, doDrive) {
     var ix = AnkiDados.indexar(), semMateria = Object.keys(ix.grupos).map(function (k) { return ix.grupos[k]; }).filter(function (g) { return !g.disciplina; });
@@ -181,33 +235,47 @@ var Anki = (function () {
       rs.map(function (r) {
         return el('div', { class: 'ak-import-linha' + (r.erro ? ' erro' : '') }, r.erro ? [el('strong', { text: r.arquivo }), el('div', { text: 'Não importado: ' + r.erro })] : [
           el('strong', { text: r.arquivo }),
-          el('div', { text: r.total + ' cards: ' + r.novos + ' novos, ' + r.alterados + ' atualizados, ' + r.iguais + ' sem mudança' + (r.imagens ? ' · ' + r.imagens + (r.imagens === 1 ? ' imagem' : ' imagens') : '') + '.' })
+          el('div', { text: r.total + ' cards: ' + r.novos + ' novos, ' + r.alterados + ' atualizados, ' + r.iguais + ' sem mudança' + (r.imagens ? ' · ' + r.imagens + (r.imagens === 1 ? ' imagem' : ' imagens') : '') + '.' }),
+          el('div', { class: 'data-fraca', text: 'Destino: ' + r.destino })
         ]);
       }),
-      semMateria.length ? el('div', { class: 'ak-alerta' }, [UI.icone('alerta'), el('span', null, [el('strong', { text: 'Baralhos sem matéria: ' }), semMateria.map(function (g) { return g.nome; }).join(', ') + '. Escolha a matéria em "Baralhos".'])]) : null,
-      el('p', { class: 'modal-desc', text: 'Reimportar o mesmo baralho atualiza os cards e mantém o progresso de cada um.' + (doDrive ? ' Baixado do Google Drive.' : Drive.configurado() && Drive.ligado() ? ' O arquivo também vai para o Google Drive, para os outros aparelhos.' : '') })
+      semMateria.length ? el('div', { class: 'ak-alerta' }, [UI.icone('alerta'), el('span', null, [el('strong', { text: 'Baralhos sem matéria: ' }), semMateria.map(function (g) { return g.nome; }).join(', ') + '. Escolha a matéria em "Importações" ou importe de novo escolhendo a matéria.'])]) : null,
+      el('p', { class: 'modal-desc', text: 'Importar de novo o mesmo baralho atualiza os cards, sem duplicar, e mantém o progresso de cada um.' + (doDrive ? ' Baixado do Google Drive.' : Drive.configurado() && Drive.ligado() ? ' O arquivo também vai para o Google Drive, para os outros aparelhos.' : '') })
     ], [semMateria.length ? { texto: 'Escolher matérias', classe: 'btn-secundario', acao: function () { setTimeout(gerenciar, 0); } } : null, { texto: 'Fechar', classe: 'btn-primario' }].filter(Boolean), { icone: 'check' });
   }
   function avisoDrive(pend) {
     return el('div', { class: 'ak-alerta ak-alerta-azul' }, [UI.icone('upload'),
-      el('span', null, [el('strong', { text: pend.length === 1 ? 'Há 1 baralho no Google Drive que ainda não está neste aparelho. ' : 'Há ' + pend.length + ' baralhos no Google Drive que ainda não estão neste aparelho. ' }),
-        pend.map(function (p) { return p.nome; }).join(', ')]),
+      el('span', null, [el('strong', { text: pend.length === 1 ? 'Há 1 importação no Google Drive que ainda não está neste aparelho. ' : 'Há ' + pend.length + ' importações no Google Drive que ainda não estão neste aparelho. ' }),
+        pend.map(function (p) { return p.nome + ' (' + textoDestino(p) + ')'; }).join(', ')]),
       UI.botao('Baixar e importar', function () {
         var b = this; b.disabled = true; b.textContent = 'Baixando…';
         var arqs = [];
         pend.reduce(function (pr, p) {
           return pr.then(function () { return Drive.baixarAnki(p.driveId).then(function (blob) { arqs.push(new File([blob], p.nome)); }); });
-        }, Promise.resolve()).then(function () { return importarArquivos(arqs, pend.map(function (p) { return p.driveId; })); })
+        }, Promise.resolve()).then(function () { return importarArquivos(arqs, null, pend); })
           .catch(function (e) { UI.aviso(e.message); b.disabled = false; b.textContent = 'Baixar e importar'; });
       }, 'btn-primario')
     ]);
   }
 
-  // ---------- Baralhos: matéria de cada um e apagar ----------
+  // ---------- Importações: lista (excluir) e matéria dos baralhos importados no automático ----------
   function gerenciar() {
     var ix = AnkiDados.indexar(), gs = Object.keys(ix.grupos).map(function (k) { return ix.grupos[k]; }).sort(function (a, b) { return a.grupo.localeCompare(b.grupo, 'pt-BR'); });
-    var ds = Dados.disciplinas();
-    var corpo = gs.length ? gs.map(function (g) {
+    var ds = Dados.disciplinas(), imps = AnkiDados.listaImportacoes();
+    function fmtQuando(ms) { var d = new Date(ms); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+    var linhasImp = imps.length ? imps.map(function (imp) {
+      return el('div', { class: 'ak-baralho ak-imp' }, [
+        el('div', { class: 'ak-baralho-nome' }, [el('strong', { text: imp.nome }),
+          el('span', { class: 'data-fraca', text: textoDestino(imp) }),
+          el('span', { class: 'data-fraca', text: (imp.ativos >= imp.cards ? imp.cards + ' cards' : !imp.ativos ? imp.cards + ' cards, todos importados de novo depois (vale a importação mais nova)' : imp.ativos + ' de ' + imp.cards + ' cards (os outros foram importados de novo depois)') + ' · ' + fmtQuando(imp.em || Date.now()) + (imp.driveId ? ' · no Google Drive' : '') })]),
+        el('button', { type: 'button', class: 'btn btn-secundario btn-pequeno ak-excluir-imp', onclick: function () {
+          UI.confirmar('Excluir a importação "' + imp.nome + '" (' + textoDestino(imp) + ')? Os cards que vieram só dela saem do programa, em todos os aparelhos. O progresso fica guardado: importando de novo, eles voltam de onde pararam.', function () {
+            AnkiDados.excluirImportacao(imp.id).then(function () { m.fechar(); App.atualizar(); UI.aviso('Importação excluída'); setTimeout(gerenciar, 0); });
+          }, 'Excluir');
+        } }, [UI.icone('lixeira'), 'Excluir'])
+      ]);
+    }) : el('p', { text: 'Nenhuma importação ainda.' });
+    var corpo = gs.map(function (g) {
       var escolha = el('select', { onchange: function () {
         AnkiDados.escolherMateria(g.grupo, escolha.value === 'auto' ? null : escolha.value);
         App.atualizar(); UI.aviso('Matéria do baralho atualizada');
@@ -220,19 +288,25 @@ var Anki = (function () {
       return el('div', { class: 'ak-baralho' + (g.disciplina ? '' : ' sem') }, [
         el('div', { class: 'ak-baralho-nome' }, [el('strong', { text: g.nome }), el('span', { class: 'data-fraca', text: g.grupo.split('::').join(' › ') }),
           el('span', { class: 'data-fraca', text: g.ids.length + ' cards' + (semB ? ' · ' + semB + ' sem bloco' : '') })]),
-        escolha,
-        el('button', { type: 'button', class: 'btn-icone', title: 'Apagar estes cards deste aparelho', onclick: function () {
-          UI.confirmar('Apagar os ' + g.ids.length + ' cards de "' + g.nome + '" deste aparelho? O progresso fica guardado: importando de novo, eles voltam de onde pararam.', function () {
-            AnkiDados.apagarNotas(g.ids).then(function () { m.fechar(); App.atualizar(); UI.aviso('Cards apagados'); });
-          }, 'Apagar');
-        } }, UI.icone('lixeira'))
+        escolha
       ]);
-    }) : el('p', { text: 'Nenhum baralho importado ainda.' });
-    var m = UI.modal('Baralhos importados', [
-      el('p', { class: 'modal-desc', text: 'A matéria vem do nome do baralho (ou do campo Matéria) e o bloco, de "Bloco NN" no baralho ou da etiqueta Aula_NN. Se a matéria não bater, escolha aqui.' }),
-      el('div', { class: 'ak-baralhos' }, corpo)
-    ], [{ texto: 'Fechar', classe: 'btn-primario' }], { icone: 'cartas' });
+    });
+    var m = UI.modal('Importações', [
+      el('p', { class: 'modal-desc', text: 'Cada arquivo importado aparece aqui, com o destino escolhido. Excluir tira do programa os cards que vieram só daquela importação.' }),
+      el('div', { class: 'ak-baralhos' }, linhasImp),
+      gs.length ? el('div', { class: 'ak-secao-auto' }, [
+        el('div', { class: 'ak-rotulo', text: 'Matéria dos baralhos importados no automático' }),
+        el('p', { class: 'campo-ajuda', text: 'A matéria vem do nome do baralho (ou do campo Matéria) e o bloco, de "Bloco NN" no baralho ou da etiqueta Aula_NN. Se a matéria não bater, escolha aqui.' }),
+        el('div', { class: 'ak-baralhos' }, corpo)
+      ]) : null
+    ], [
+      { texto: 'Importar .apkg', classe: 'btn-secundario', acao: function () { setTimeout(function () { abrirImportar(); }, 0); } },
+      { texto: 'Fechar', classe: 'btn-primario' }
+    ], { icone: 'cartas' });
     m.caixa.classList.add('modal-largo');
+    // Abre no topo (o foco automático iria para o primeiro seletor, lá embaixo).
+    if (document.activeElement && m.caixa.contains(document.activeElement)) document.activeElement.blur();
+    var corpoModal = m.caixa.querySelector('.modal-corpo'); if (corpoModal) corpoModal.scrollTop = 0;
   }
 
   // ---------- Tela de estudo ----------

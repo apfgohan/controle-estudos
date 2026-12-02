@@ -177,6 +177,7 @@ var Drive = (function () {
       });
     });
   }
+  // chave = id da importação (AnkiDados); o .apkg fica guardado no aparelho com essa chave até subir.
   function enviarAnki(chave, nome) { enfileirar({ op: 'anki', chave: chave, nome: nome }); }
   function baixarAnki(driveId) {
     var pronto = temToken() ? Promise.resolve() : pedirAcesso(false);
@@ -185,12 +186,11 @@ var Drive = (function () {
   function executar(item) {
     if (item.op === 'apagar') return api.lixeira(item.driveId);
     if (item.op === 'anki') {
-      return Promise.all([pastaAnki(), AnkiDados.obterArquivo(item.nome)]).then(function (r) {
+      return Promise.all([pastaAnki(), AnkiDados.obterArquivo(item.chave)]).then(function (r) {
         if (!r[1]) throw descartar('O baralho não está mais neste aparelho');
         return api.enviar(r[1].blob, item.nome, r[0], 'application/octet-stream').then(function (id) {
-          var velho = AnkiDados.arquivoEnviado(item.chave, id);
-          if (velho) api.lixeira(velho).catch(function () {});
-          return AnkiDados.removerArquivo(item.nome);
+          if (!AnkiDados.arquivoEnviado(item.chave, id)) api.lixeira(id).catch(function () {}); // importação excluída enquanto enviava
+          return AnkiDados.removerArquivo(item.chave);
         });
       });
     }
