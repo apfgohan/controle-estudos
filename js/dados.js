@@ -1057,9 +1057,13 @@ var Dados = (function () {
       if (ultima) {
         if (grupos.final) { if (!errosTodosDispensado(disciplinaId)) itens.push(itemErros(grupos.final, passo)); }
         else if (grupos.normais.length === 1) itens.push(itemErros(grupos.normais[0], passo));
-      } else if (passo % 2 === 0) {
-        var par = grupos.normais[passo / 2 - 1];
-        if (par) itens.push(itemErros(par, passo));
+      } else {
+        // Desde dez/2026 os erros do par ficam na linha seguinte à do 2º bloco (par k → linha 2k+1): assim os 2 blocos
+        // já têm 2 baterias feitas. Se essa linha for a última (número ímpar de blocos), fica na linha do 2º bloco.
+        grupos.normais.forEach(function (par, k) {
+          var linha = 2 * (k + 1) + 1 < N ? 2 * (k + 1) + 1 : 2 * (k + 1);
+          if (linha === passo) itens.push(itemErros(par, passo));
+        });
       }
     }
     // As questões com anotações saíram do Modo Leitura (dez/2026): o caderno de erros de todos os blocos é o fim.
