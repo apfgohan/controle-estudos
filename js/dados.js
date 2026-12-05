@@ -779,8 +779,10 @@ var Dados = (function () {
     if (posEdital(disciplinaId)) return { normais: [], final: null };
     var pares = paresDeBlocos(disciplinaId);
     var final = pares.length >= 2 && !errosTodosDispensado(disciplinaId) ? { par: 'final', final: true, todos: true, pares: pares, blocos: blocosDe(disciplinaId) } : null;
-    // Com o caderno de todos os blocos, o último par não tem bateria própria (a última linha usa o de todos).
-    return { normais: final ? pares.slice(0, -1) : pares, final: final };
+    // Com o caderno de todos os blocos, o último par não tem bateria própria (a última linha usa o de todos). Com número
+    // ímpar de blocos, sai também o par logo antes do caderno de todos (ex.: 9 blocos → sem os erros dos Blocos 07 e 08).
+    var N = blocosDe(disciplinaId).length;
+    return { normais: final ? pares.slice(0, N % 2 ? -2 : -1) : pares, final: final };
   }
 
   // O par (ou a bateria final) a que um caderno de erros pertence.
@@ -1017,6 +1019,11 @@ var Dados = (function () {
       };
     }
     var grupos = gruposDeErros(disciplinaId);
+    // Linha de cada par de erros: a seguinte à do 2º bloco (par k → linha 2k+1), ou a do 2º bloco se a seguinte for a última.
+    function linhaDoPar(k) { var l = 2 * (k + 1) + 1; return l < N ? l : 2 * (k + 1); }
+    var linhaComErros = {};
+    grupos.normais.forEach(function (par, k) { linhaComErros[linhaDoPar(k)] = true; });
+    if (grupos.final || grupos.normais.length === 1) linhaComErros[N] = true;
     // O processo termina na linha do último bloco: só os passos 1..N. As baterias que cairiam depois não entram
     // (as questões delas voltam no Modo Revisão). A bateria de erros de cada par fecha a linha do 2º bloco do par
     // (ou do último bloco, quando ele fica sozinho num par ímpar).
@@ -1029,7 +1036,9 @@ var Dados = (function () {
         if (passo > 1) ORDEM_FAVORITAS.forEach(function (g) {
           var cf = cadernoFavorito(disciplinaId, g);
           var rod = cf ? rodadaFavorita(cf.id, pb.bloco.id) : null;
-          if ((g !== GRUPO_FAVORITAS_LEITURA || teoriaIniciada(pb.topicos) || aulasIniciadas(pb.aulas) || (pb.bloco.herancaTeoria && pb.bloco.herancaTeoria.iniciada)) && !(rod && rod.concluida)) return;
+          // A rodada aparece no fim da linha anterior (passo - 1): só nas linhas sem bateria de erros (dez/2026).
+          // Também não entra na linha 1 (começa na linha 2).
+          if ((g !== GRUPO_FAVORITAS_LEITURA || passo - 1 < 2 || linhaComErros[passo - 1] || teoriaIniciada(pb.topicos) || aulasIniciadas(pb.aulas) || (pb.bloco.herancaTeoria && pb.bloco.herancaTeoria.iniciada)) && !(rod && rod.concluida)) return;
           itens.push({
             tipo: 'favoritas', passo: passo, indice: passo, bloco: pb.bloco, grupo: g, caderno: cf, rodada: rod,
             feitas: rod ? rod.feitas : 0, qtd: rod ? rod.total : null, concluido: !!(rod && rod.concluida)
@@ -1041,7 +1050,7 @@ var Dados = (function () {
       atrasos.forEach(function (atraso, k) {
         var i = passo - atraso;
         if (i < 1 || i > N) return;
-        if (ultima && k > 0) return; // última linha: só a 1ª bateria do último bloco
+        if (ultima && k > 1) return; // última linha: a 1ª bateria do último bloco e a 2ª do penúltimo
         var p = progresso[i - 1];
         var bat = p.baterias ? p.baterias[k] : null;
         itens.push({
@@ -1060,10 +1069,7 @@ var Dados = (function () {
       } else {
         // Desde dez/2026 os erros do par ficam na linha seguinte à do 2º bloco (par k → linha 2k+1): assim os 2 blocos
         // já têm 2 baterias feitas. Se essa linha for a última (número ímpar de blocos), fica na linha do 2º bloco.
-        grupos.normais.forEach(function (par, k) {
-          var linha = 2 * (k + 1) + 1 < N ? 2 * (k + 1) + 1 : 2 * (k + 1);
-          if (linha === passo) itens.push(itemErros(par, passo));
-        });
+        grupos.normais.forEach(function (par, k) { if (linhaDoPar(k) === passo) itens.push(itemErros(par, passo)); });
       }
     }
     // As questões com anotações saíram do Modo Leitura (dez/2026): o caderno de erros de todos os blocos é o fim.
