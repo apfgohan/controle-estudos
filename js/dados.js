@@ -1668,11 +1668,74 @@ var Dados = (function () {
   // Vagas por matéria no ciclo: 2 no Modo Leitura, 1 no Modo Revisão.
   function vagasNoCiclo(disciplinaId) { return modoDeEstudo(disciplinaId).modo === 'revisao' ? 1 : 2; }
 
+  // ---------- Proporção teoria × revisão no ciclo ----------
+  // As matérias em teoria (Modo Leitura) somam no mínimo o dobro das vagas das matérias em revisão. Cada uma em
+  // teoria tem 2 vagas e sobe para 3 (no máximo), pela ordem de importância (a ordem da aba Teoria: "Estou vendo"
+  // antes de "Ainda não comecei"), até atingir o dobro; se todas estiverem com 3 e ainda faltar, o mínimo é quebrado.
+  // O ciclo procura ter sempre MATERIAS_TEORIA_CICLO matérias em teoria (quando uma vai para a revisão, entra a próxima).
+  var MATERIAS_TEORIA_CICLO = 6, VAGAS_MAX_TEORIA = 3, PROPORCAO_TEORIA = 2;
+  function comecouTeoria(id) { var p = progressoTeoria(id); return p.feitos > 0 || !!ultimoEstudo(id, 'teoria'); }
+  // Posição na fila de importância das matérias em teoria (menor = mais importante).
+  function ordemImportancia(ids) {
+    var pos = {};
+    disciplinas().forEach(function (d, i) { pos[d.id] = i; });
+    return ids.slice().sort(function (a, b) { return (comecouTeoria(b) - comecouTeoria(a)) || (pos[a] - pos[b]); });
+  }
+  // { id: vagas } das matérias do ciclo. vagasRevisao (opcional): { id: n } das matérias em revisão (padrão 1).
+  function contagensCiclo(ids, vagasRevisao) {
+    var c = {}, teoria = [], r = 0;
+    ids.forEach(function (id) {
+      if (!disciplina(id)) return;
+      if (modoDeEstudo(id).modo === 'revisao') { c[id] = Math.max(1, (vagasRevisao && vagasRevisao[id]) || 1); r += c[id]; }
+      else { c[id] = 2; teoria.push(id); }
+    });
+    var soma = teoria.length * 2;
+    ordemImportancia(teoria).some(function (id) {
+      if (soma >= PROPORCAO_TEORIA * r) return true;
+      c[id] = VAGAS_MAX_TEORIA; soma++;
+    });
+    return c;
+  }
+  // Próximas matérias em teoria fora do ciclo, pela importância ("Estou vendo" antes de "Ainda não comecei").
+  function proximasDaTeoria(ids, quantas) {
+    var fora = disciplinas().filter(function (d) { return ids.indexOf(d.id) < 0 && modoDeEstudo(d.id).modo === 'leitura'; }).map(function (d) { return d.id; });
+    return ordemImportancia(fora).slice(0, Math.max(0, quantas));
+  }
+
+  // Ajuste automático: quando uma matéria do ciclo muda de modo, entra a próxima matéria em teoria (até ter 6) e as
+  // vagas são recalculadas pela proporção. Guarda o resumo (ciclo.ajuste) para o aviso na tela. Devolve true se ajustou.
+  function ajustarCicloAuto() {
+    var c = db.ciclo;
+    if (!c || !c.itens || !c.itens.length) return false;
+    var mud = mudancasDeModo();
+    if (!mud.length) return false;
+    var antes = {}, ids = [];
+    c.itens.forEach(function (x) { if (disciplina(x.disciplinaId)) { antes[x.disciplinaId] = (antes[x.disciplinaId] || 0) + 1; if (ids.indexOf(x.disciplinaId) < 0) ids.push(x.disciplinaId); } });
+    var emTeoria = ids.filter(function (id) { return modoDeEstudo(id).modo === 'leitura'; }).length;
+    var entram = proximasDaTeoria(ids, MATERIAS_TEORIA_CICLO - emTeoria);
+    atualizarCicloPorModo(entram);
+    var depois = {};
+    c.itens.forEach(function (x) { depois[x.disciplinaId] = (depois[x.disciplinaId] || 0) + 1; });
+    function item(id, de) { return { id: id, nome: disciplina(id).nome, de: de || 0, vezes: depois[id] || 0 }; }
+    c.ajuste = {
+      em: Date.now(),
+      finalizadas: mud.filter(function (x) { return x.para === 'revisao'; }).map(function (x) { return item(x.id, antes[x.id]); }),
+      voltaram: mud.filter(function (x) { return x.para !== 'revisao'; }).map(function (x) { return item(x.id, antes[x.id]); }),
+      entram: entram.map(function (id) { return item(id, 0); }),
+      mudaram: Object.keys(depois).filter(function (id) { return antes[id] && antes[id] !== depois[id] && !mud.some(function (x) { return x.id === id; }); }).map(function (id) { return item(id, antes[id]); }),
+      vagas: c.itens.length, vagasAntes: Object.keys(antes).reduce(function (s, id) { return s + antes[id]; }, 0)
+    };
+    salvar();
+    return true;
+  }
+  function dispensarAjusteCiclo() { if (db.ciclo.ajuste) { delete db.ciclo.ajuste; salvar(); } }
+
   // Ordem equilibrada (determinística): as vagas da mesma matéria ficam espaçadas (~meio ciclo) e matérias do mesmo
   // grupo não ficam lado a lado. Guloso pela vaga mais "atrasada", com penalidades por vizinhança; testa várias
   // rotações iniciais e fica com a de menor custo, contando a emenda do fim com o começo (o ciclo se repete).
   // contagens (opcional): { id: vagas } para o ciclo manual (qualquer número de vagas por matéria).
   function gerarOrdemCiclo(ids, contagens) {
+    if (!contagens) contagens = contagensCiclo(ids);
     var ms = ids.map(function (id) { return disciplina(id); }).filter(Boolean).map(function (d) {
       var g = grupoAfinidade(d.nome);
       var n = contagens && contagens[d.id] != null ? Math.max(0, Math.floor(contagens[d.id])) : vagasNoCiclo(d.id);
@@ -1738,8 +1801,10 @@ var Dados = (function () {
   // Na ordem da lista: cada matéria nas vagas dela, a 2ª vaga a meio ciclo da 1ª (para depois ajustar à mão).
   function ordemDaLista(ids) {
     var primeiras = ids.filter(function (id) { return disciplina(id); });
-    var segundas = primeiras.filter(function (id) { return vagasNoCiclo(id) === 2; });
-    return primeiras.concat(segundas);
+    var cont = contagensCiclo(primeiras);
+    var segundas = primeiras.filter(function (id) { return cont[id] >= 2; });
+    var terceiras = primeiras.filter(function (id) { return cont[id] >= 3; });
+    return primeiras.concat(segundas, terceiras);
   }
 
   // Matérias cujo modo mudou desde que o ciclo foi salvo: [{ id, de, para }].
@@ -1774,14 +1839,16 @@ var Dados = (function () {
     if (c.ordem === 'equilibrada') {
       novos = gerarOrdemCiclo(ids).map(function (id) { return { disciplinaId: id, minutosPlanejados: minutos[id] || 0 }; });
     } else {
-      // Ordem manual (quantidades livres): quem passou para Revisão perde 1 vaga (fica com pelo menos 1); quem voltou
-      // para Leitura ganha 1; matéria incluída entra com 2. O resto não muda.
+      // Ordem manual: quem passou para Revisão fica com 1 vaga; as outras em revisão mantêm as vagas que têm; as em
+      // teoria seguem a proporção (2× ou 3×, contagensCiclo). As vagas novas entram no maior intervalo da matéria.
       novos = c.itens.map(function (x) { return { id: x.id, disciplinaId: x.disciplinaId, minutosPlanejados: x.minutosPlanejados }; });
-      var mud = {};
+      var mud = {}, vagasRev = {};
       mudancasDeModo().forEach(function (x) { mud[x.id] = x.para; });
+      ids.forEach(function (id) { vagasRev[id] = mud[id] === 'revisao' ? 1 : novos.filter(function (x) { return x.disciplinaId === id; }).length; });
+      var alvo = contagensCiclo(ids, vagasRev);
       ids.forEach(function (id) {
         var tem = novos.filter(function (x) { return x.disciplinaId === id; }).length;
-        var quer = !tem ? vagasNoCiclo(id) : mud[id] === 'revisao' ? Math.max(1, tem - 1) : mud[id] === 'leitura' ? tem + 1 : tem;
+        var quer = alvo[id] || vagasNoCiclo(id);
         while (tem > quer) {
           for (var k = novos.length - 1; k >= 0; k--) if (novos[k].disciplinaId === id && !(atual && novos[k].id === atual.id)) { novos.splice(k, 1); break; }
           tem--;
@@ -2482,7 +2549,8 @@ var Dados = (function () {
     proximaDoCiclo: itemAtualCiclo, avancarCiclo: avancarCiclo, irParaPosicaoCiclo: irParaPosicaoCiclo,
     sessoesDaPosicaoCiclo: sessoesDaPosicaoCiclo,
     definirCiclo: definirCiclo, recomecarCiclo: recomecarCiclo,
-    grupoAfinidade: grupoAfinidade, vagasNoCiclo: vagasNoCiclo, gerarOrdemCiclo: gerarOrdemCiclo, ordemDaLista: ordemDaLista,
+    grupoAfinidade: grupoAfinidade, vagasNoCiclo: vagasNoCiclo, contagensCiclo: contagensCiclo,
+    ajustarCicloAuto: ajustarCicloAuto, dispensarAjusteCiclo: dispensarAjusteCiclo, MATERIAS_TEORIA_CICLO: MATERIAS_TEORIA_CICLO, gerarOrdemCiclo: gerarOrdemCiclo, ordemDaLista: ordemDaLista,
     mudancasDeModo: mudancasDeModo, materiasForaDoCiclo: materiasForaDoCiclo, atualizarCicloPorModo: atualizarCicloPorModo,
     aceitarModosAtuais: aceitarModosAtuais, lugarMaisLonge: lugarMaisLonge,
     revisto: revisto, marcarRevisto: marcarRevisto, registroRevisto: registroRevisto,

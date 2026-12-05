@@ -1109,15 +1109,15 @@ var Dashboard = (function () {
     // ----- Automático -----
     function desenharAuto() {
       painelAuto.innerHTML = '';
-      painelAuto.appendChild(el('p', { class: 'data-fraca', text: 'Marque as matérias do ciclo. Cada matéria em Leitura entra 2 vezes e cada uma em Revisão, 1 vez. A ordem espaça as vagas da mesma matéria e evita matérias parecidas em sequência.' }));
-      painelAuto.appendChild(colunas(['Modo Leitura · 2× no ciclo', 'Modo Revisão · 1× no ciclo'], function (d) {
+      painelAuto.appendChild(el('p', { class: 'data-fraca', text: 'Marque as matérias do ciclo. Cada matéria em Revisão entra 1 vez; cada uma em Leitura entra 2 vezes, e as mais importantes sobem para 3 se for preciso para a teoria ter no mínimo o dobro das vagas da revisão. A ordem espaça as vagas da mesma matéria e evita matérias parecidas em sequência.' }));
+      painelAuto.appendChild(colunas(['Modo Leitura · 2× ou 3× no ciclo', 'Modo Revisão · 1× no ciclo'], function (d) {
         var n = Dados.vagasNoCiclo(d.id);
         var caixa = el('input', { type: 'checkbox', checked: !!marcadas[d.id], onchange: function () { marcadas[d.id] = caixa.checked; } });
         return el('label', { class: 'ciclo-escolha-item' }, [
           caixa,
           el('span', { class: 'bolinha', style: { background: d.cor } }),
           nomeComProgresso(d),
-          el('span', { class: 'selo-modo ' + (n === 2 ? 'leitura' : 'revisao'), text: n === 2 ? 'Leitura · 2×' : 'Revisão · 1×' })
+          el('span', { class: 'selo-modo ' + (n === 2 ? 'leitura' : 'revisao'), text: n === 2 ? 'Leitura · 2–3×' : 'Revisão · 1×' })
         ]);
       }));
       painelAuto.appendChild(el('div', { class: 'ciclo-gerar' }, [
@@ -2364,8 +2364,72 @@ var Dashboard = (function () {
     raiz.appendChild(mapaDificuldades(f));
   }
 
+  // ---------- Matéria finalizada: janela com o resumo do desempenho e o ciclo atualizado ----------
+  // Aparece uma vez depois do ajuste automático do ciclo (Dados.ajustarCicloAuto guarda o resumo em ciclo.ajuste).
+  var ajusteAberto = false;
+  function desempenhoMateria(id) {
+    var ss = Dados.sessoesDe(id), q = Dados.statsQuestoes(id), p = Dados.progressoTeoria(id);
+    var datas = ss.map(function (s) { return s.data; }).filter(Boolean).sort();
+    var dias = datas.length ? Math.round((new Date(datas[datas.length - 1] + 'T12:00') - new Date(datas[0] + 'T12:00')) / 86400000) + 1 : 0;
+    var tT = Dados.tempoAcumulado(id, 'teoria'), tQ = Dados.tempoAcumulado(id, 'questoes'), tTot = Dados.tempoAcumulado(id);
+    function kpi(rot, val, sub) { return el('div', { class: 'fim-kpi' }, [el('span', { class: 'fim-kpi-rot', text: rot }), el('strong', { text: val }), sub ? el('small', { text: sub }) : null]); }
+    return el('div', { class: 'fim-desempenho' }, [
+      kpi('Tempo total', fmtHoras(tTot), 'teoria ' + fmtHoras(tT) + ' · questões ' + fmtHoras(tQ)),
+      kpi('Questões', q.feitas ? UI.fmtNum(q.feitas) : '—', q.feitas ? UI.fmtNum(q.acertos) + ' acertos · ' + UI.fmtNum(q.erros) + ' erros' : null),
+      kpi('Acerto', q.feitas ? UI.fmtPct(Math.round(q.pct * 10) / 10) : '—', null),
+      kpi('Período', dias ? dias + (dias === 1 ? ' dia' : ' dias') : '—', ss.length + (ss.length === 1 ? ' sessão' : ' sessões') + ' · ' + p.total + ' aulas')
+    ]);
+  }
+  function mostrarAjusteCiclo() {
+    var a = Dados.db.ciclo && Dados.db.ciclo.ajuste;
+    if (!a || ajusteAberto) return;
+    ajusteAberto = true;
+    function cor(id) { var d = Dados.disciplina(id); return d ? d.cor : '#999'; }
+    function linha(x, classe, sub, selo) {
+      return el('div', { class: 'fim-linha' + (classe ? ' ' + classe : '') }, [
+        el('span', { class: 'bolinha', style: { background: cor(x.id) } }),
+        el('span', { class: 'fim-linha-txt' }, [el('strong', { text: x.nome }), el('small', { text: sub })]),
+        selo ? el('span', { class: 'selo-modo ' + selo, text: selo === 'revisao' ? 'Revisão' : 'Teoria' }) : null
+      ]);
+    }
+    var fin = a.finalizadas || [];
+    var titulo = fin.length ? (fin.length === 1 ? fin[0].nome + ': teoria concluída!' : 'Teoria concluída em ' + fin.length + ' matérias!') : 'O ciclo foi atualizado';
+    var corpo = [
+      el('div', { class: 'fim-cab' }, [el('div', { class: 'fim-ico' }, UI.icone('check')), el('h2', { text: titulo }),
+        el('p', { text: fin.length ? (fin.length === 1 ? 'A matéria passou' : 'As matérias passaram') + ' para o Modo Revisão. O ciclo foi atualizado.' : 'Uma matéria mudou de modo e as vagas foram recalculadas.' })])
+    ];
+    fin.forEach(function (x) {
+      if (Dados.disciplina(x.id)) corpo.push(el('div', { class: 'fim-bloco' }, [el('div', { class: 'fim-rotulo', text: 'Como foi ' + x.nome }), desempenhoMateria(x.id)]));
+    });
+    var mudou = fin.map(function (x) { return linha(x, '', 'Agora ' + x.vezes + '× no ciclo' + (x.de ? ' (era ' + x.de + '×)' : ''), 'revisao'); })
+      .concat((a.voltaram || []).map(function (x) { return linha(x, '', 'Voltou para a teoria · ' + x.vezes + '× no ciclo', 'leitura'); }));
+    if (mudou.length) corpo.push(el('div', { class: 'fim-bloco' }, mudou));
+    if ((a.entram || []).length) {
+      corpo.push(el('div', { class: 'fim-rotulo fim-centro', text: 'Entra no estudo da teoria' }));
+      corpo.push(el('div', { class: 'fim-bloco' }, a.entram.map(function (x) { return linha(x, 'entra', 'Próxima da fila de importância · ' + x.vezes + '× no ciclo', 'leitura'); })));
+    } else if (fin.length) {
+      corpo.push(el('p', { class: 'data-fraca fim-centro', text: 'Não há outra matéria em teoria fora do ciclo para entrar no lugar.' }));
+    }
+    if ((a.mudaram || []).length) corpo.push(el('div', { class: 'fim-bloco' }, a.mudaram.map(function (x) {
+      return linha(x, '', x.de + '× → ' + x.vezes + '× no ciclo (para manter a teoria com o dobro das vagas da revisão)', null);
+    })));
+    var teo = 0, rev = 0;
+    Dados.db.ciclo.itens.forEach(function (x) { if (Dados.disciplina(x.disciplinaId)) { if (Dados.modoDeEstudo(x.disciplinaId).modo === 'revisao') rev++; else teo++; } });
+    corpo.push(el('p', { class: 'data-fraca fim-centro', text: 'Ciclo: ' + Dados.db.ciclo.itens.length + ' vagas · teoria ' + teo + ' × revisão ' + rev + (teo < 2 * rev ? ' (todas as matérias em teoria já estão no máximo de 3×)' : '') }));
+    function fechar() { ajusteAberto = false; Dados.dispensarAjusteCiclo(); }
+    var m = UI.modal('Ciclo atualizado', corpo, [
+      { texto: 'Ver o ciclo', classe: 'btn-secundario', acao: function () { fechar(); location.hash = '#/metas'; setTimeout(function () { var p = document.querySelector('.painel-ciclo, .ciclo'); if (p) p.scrollIntoView({ block: 'center' }); }, 100); } },
+      { texto: 'Continuar', classe: 'btn-primario', acao: fechar }
+    ]);
+    m.caixa.classList.add('modal-fim-teoria');
+    // Fechar pelo ✕, Esc ou clique fora também dispensa o aviso.
+    var obs = new MutationObserver(function () { if (!document.body.contains(m.caixa)) { obs.disconnect(); if (ajusteAberto) fechar(); } });
+    obs.observe(document.body, { childList: true });
+  }
+
   return {
     render: render,
+    mostrarAjusteCiclo: mostrarAjusteCiclo,
     linhaTopo: linhaTopo, indicadores: indicadores, cartaoProxima: cartaoProxima, painelCiclo: painelCiclo,
     detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
   };

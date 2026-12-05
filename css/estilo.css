@@ -2574,3 +2574,26 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .ta-tec { font-size: 12px; font-weight: 600; text-decoration: none; color: var(--azul-escuro); }
 .ta-tec:hover { text-decoration: underline; }
 @media (max-width: 560px) { .tabela-assuntos th, .tabela-assuntos td { padding: 5px 4px; } .tabela-assuntos input.ta-num { width: 46px; } .tabela-assuntos th { font-size: 10px; } }
+
+/* Janela "teoria concluída": resumo do desempenho da matéria e o que mudou no ciclo */
+.modal-fim-teoria { max-width: 520px; }
+.modal-fim-teoria .modal-corpo { display: flex; flex-direction: column; gap: 10px; }
+.fim-cab { text-align: center; padding: 14px 10px 12px; margin: -4px 0 2px; border-radius: 14px; background: linear-gradient(160deg, var(--verde-claro), var(--superficie)); }
+.fim-ico { width: 50px; height: 50px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; background: var(--verde); color: #fff; }
+.fim-ico .icone { width: 26px; height: 26px; }
+.fim-cab h2 { margin: 0 0 3px; font-size: 19px; }
+.fim-cab p { margin: 0; font-size: 13.5px; color: var(--texto-2); }
+.fim-rotulo { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--texto-3); margin-bottom: 6px; }
+.fim-centro { text-align: center; margin: 0; }
+.fim-bloco { display: flex; flex-direction: column; gap: 6px; }
+.fim-desempenho { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.fim-kpi { display: flex; flex-direction: column; gap: 1px; padding: 8px 9px; border-radius: 10px; border: 1px solid var(--borda); background: var(--superficie-2); min-width: 0; }
+.fim-kpi-rot { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-3); }
+.fim-kpi strong { font-size: 17px; }
+.fim-kpi small { font-size: 11px; color: var(--texto-3); line-height: 1.3; }
+.fim-linha { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--borda); background: var(--superficie-2); }
+.fim-linha .bolinha { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.fim-linha-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fim-linha-txt small { font-size: 12px; color: var(--texto-3); }
+.fim-linha.entra { border-color: var(--azul-borda); background: var(--azul-claro); }
+@media (max-width: 560px) { .fim-desempenho { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -31,11 +31,15 @@ var App = (function () {
     desenharLateral();
     var fase = document.getElementById('fase-topo');
     if (fase) { fase.innerHTML = ''; fase.appendChild(Configuracoes.seloTopo()); }
+    // Matéria que mudou de modo (ex.: terminou a teoria): o ciclo se ajusta sozinho antes de desenhar a tela.
+    var ajustou = false;
+    try { ajustou = Dados.ajustarCicloAuto(); } catch (e) { console.error(e); }
     var raiz = document.getElementById('conteudo');
     raiz.innerHTML = '';
     rotas[nome](raiz, partes.slice(1));
     window.scrollTo(0, rolagem);
     Patentes.conferirAvisos();
+    if (ajustou || (Dados.db.ciclo && Dados.db.ciclo.ajuste)) Dashboard.mostrarAjusteCiclo();
   }
 
   // ---------- Menu lateral ----------
