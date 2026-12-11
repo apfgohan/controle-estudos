@@ -260,6 +260,11 @@ var LeiSecaLer = (function () {
         novaParte('caput', art.rotulo, m[4] || '', id, null);
         return;
       }
+      // Nome da divisão (linha seguinte ao "CAPÍTULO II"), pulando uma nota de alteração no meio.
+      if (divPendente && !divPendente.nome && t.length < 160 && (l.centro || t === t.toUpperCase())) {
+        divPendente.nome = tirarCitacoes(t, { citacoes: 0 });
+        return;
+      }
       if (!comecou) return;
       if ((m = t.match(RE_PAR))) {
         var pid = m[3] ? art.id + '-pu' : art.id + '-p' + chaveNum(m[1], m[2] ? m[2].replace(/[\s-]/g, '') : '');
@@ -267,6 +272,8 @@ var LeiSecaLer = (function () {
         ultimoInc = null;
         return;
       }
+      // "I-A o Conselho…" (sem traço depois): só quando vem logo após o inciso de mesmo número.
+      if (art && ultimoInc && (m = t.match(/^([IVXLCDM]{1,7})(-[A-Z])\s+([a-zà-ÿ].*)$/)) && ultimoInc.rotulo.split(/[\s-]/)[0] === m[1]) t = m[1] + m[2] + ' - ' + m[3];
       if ((m = t.match(RE_INC)) && art) {
         var base = ultimoPar ? ultimoPar.id : art.id;
         var iid = base + '-i' + romanoParaNum(m[1]) + (m[2] ? m[2].replace(/[\s-]/g, '').toLowerCase() : '');
@@ -277,8 +284,6 @@ var LeiSecaLer = (function () {
         novaParte('ali', m[1] + ')', m[2] || '', ultimoInc.id + '-a' + m[1], ultimoInc.id);
         return;
       }
-      // Nome da divisão (linha seguinte ao "CAPÍTULO II").
-      if (divPendente && !divPendente.nome && t.length < 160 && (l.centro || t === t.toUpperCase())) { divPendente.nome = t; return; }
       // Rubrica (epígrafe) antes de um artigo ou parágrafo: linha curta sem pontuação final.
       var prox = lido.linhas[i + 1];
       if (t.length < 90 && /^[A-ZÀ-Ý]/.test(t) && !/\d|[.;:,)]$/.test(t) && prox && (RE_ART.test(prox.texto) || RE_PAR.test(prox.texto))) { rubrica = t; return; }

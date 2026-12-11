@@ -1,7 +1,9 @@
 // Aba "Lei Seca": a lei limpa, em texto corrido, com as questões Certo/Errado de cada artigo logo abaixo dele.
-//   #/lei-seca           → leis importadas
-//   #/lei-seca/ID        → a lei (sumário à esquerda, barra de destaques e o texto)
-//   #/lei-seca/ID/art-11 → a lei, já no artigo
+//   #/lei-seca                → as matérias que têm lei
+//   #/lei-seca/m/MATERIA      → as leis da matéria e as partes de cada uma
+//   #/lei-seca/ID             → a lei (sumário à esquerda, barra de destaques e o texto)
+//   #/lei-seca/ID/p-PARTE     → só uma parte da lei
+//   …/art-11 no fim           → já no artigo
 // Importância do artigo (1 a 3 estrelas): pelo peso acumulado das questões, do artigo mais cobrado para o menos.
 // O acerto daqui fica separado do acerto do TEC (não mexe nos pontos fracos); o tempo pode ser lançado como teoria.
 var LeiSeca = (function () {
@@ -9,7 +11,8 @@ var LeiSeca = (function () {
   var NOMES_NIVEL = { 3: 'Muito cobrado', 2: 'Cobrado', 1: 'Pouco cobrado' };
   var CHAVE_ULTIMO = 'controle-estudos.lei-ultimo-artigo', CHAVE_COR = 'controle-estudos.lei-marca-cor';
   var CORES = Leitor.CORES, NOMES_COR = { amarelo: 'Amarelo', verde: 'Verde', azul: 'Azul', vermelho: 'Vermelho', lilas: 'Lilás' };
-  var v = null; // lei aberta: { id, lei, prog, partes, artDaParte, qsArt, porParte, nivel, rank, soltas, abertos, ordem, ferr, ... }
+  var v = null; // lei aberta: { id, lei, prog, partes, artDaParte, qsArt, porParte, soltas, abertos, ordem, ferr, ... }
+  // e o recorte na tela (a lei inteira ou uma parte): parteId, parte, arts, qs, nivel, rank, total
 
   function plural(n, um, muitos) { return UI.fmtNum(n) + ' ' + (n === 1 ? um : muitos); }
   function nQuestoes(n) { return plural(n, 'questão', 'questões'); }
@@ -34,7 +37,8 @@ var LeiSeca = (function () {
 
   // ---------- Entrada da aba: as leis ----------
   function render(raiz, partes) {
-    if (partes[0]) return renderLei(raiz, partes[0], partes[1]);
+    if (partes[0] === 'm') return renderMateria(raiz, partes[1]);
+    if (partes[0]) { var p = /^p-/.test(partes[1] || '') ? partes[1].slice(2) : ''; return renderLei(raiz, partes[0], p, p ? partes[2] : partes[1]); }
     v = null;
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [el('h1', { class: 'pagina-titulo', text: 'Lei Seca' }), el('div', { class: 'pagina-subtitulo', text: 'Leia o artigo e responda na hora às questões dele.' })]),
@@ -52,28 +56,145 @@ var LeiSeca = (function () {
         ]));
         return;
       }
-      caixa.appendChild(el('div', { class: 'ls-leis' }, leis.map(linhaLei)));
+      var porMat = {};
+      leis.forEach(function (l) { var d = Dados.disciplina(l.disciplinaId), k = d ? d.id : 'sem'; (porMat[k] = porMat[k] || []).push(l); });
+      Teoria.agrupar(Dados.disciplinas().filter(function (d) { return porMat[d.id]; }), function (d) { return linhaMateria(d, porMat[d.id]); }, function (ds) {
+        var n = ds.reduce(function (s, d) { return s + porMat[d.id].length; }, 0);
+        return plural(n, 'lei', 'leis');
+      }).forEach(function (n) { caixa.appendChild(n); });
+      if (porMat.sem) caixa.appendChild(el('div', { class: 'grupo-disciplinas' }, el('div', { class: 'lista-disciplinas' }, linhaMateria(SEM_MATERIA, porMat.sem))));
     }).catch(function (e) { caixa.innerHTML = ''; caixa.appendChild(el('p', { class: 'erro-form', text: 'Não foi possível abrir as leis: ' + e.message })); });
   }
   function ultimos() { try { return JSON.parse(localStorage.getItem(CHAVE_ULTIMO) || '{}') || {}; } catch (e) { return {}; } }
-  function linhaLei(l) {
-    var d = Dados.disciplina(l.disciplinaId), c = l.qs && l.prog ? contar(l.qs, l.prog) : null, ult = ultimos()[l.id];
-    return el('div', { class: 'ls-lei', style: { borderLeftColor: d ? d.cor : 'var(--borda-forte)' } }, [
-      el('div', { class: 'ls-lei-nome' }, [el('a', { href: '#/lei-seca/' + l.id, text: l.nome }), el('span', { class: 'data-fraca', text: [d ? d.nome : 'Sem matéria', plural(l.artigos, 'artigo', 'artigos')].join(' · ') })]),
-      el('div', { class: 'ls-lei-num' }, [el('strong', { text: (c ? UI.fmtNum(c.feitas) : '0') + ' de ' + UI.fmtNum(l.questoes) }), ' questões feitas']),
-      el('div', { class: 'ls-lei-num' }, [el('strong', { text: c && c.feitas ? c.pct + '%' : '—' }), ' de acerto']),
+  var SEM_MATERIA = { id: 'sem', nome: 'Sem matéria', cor: '#8a92a6' };
+  // Questões de cada artigo da lei: { artigoId: [questões] }.
+  function questoesPorArtigo(rec) {
+    var ps = {}, art = {}, r = {};
+    rec.artigos.forEach(function (a) { r[a.id] = []; a.partes.forEach(function (p) { ps[p.id] = true; art[p.id] = a.id; }); });
+    rec.qs.forEach(function (q) { var p = LeiSecaLer.parteDaQuestao(q, ps); if (p) r[art[p]].push(q); });
+    return r;
+  }
+  // O que dá para estudar numa lei: as partes dela ou, sem partes, a lei inteira: [{ parte, arts, qs }].
+  function trechosDaLei(l) {
+    if (!l.rec) return [{ parte: null, arts: null, qs: [] }]; // só na nuvem por enquanto
+    if (!(l.rec.partes || []).length) return [{ parte: null, arts: l.rec.artigos, qs: l.rec.qs }];
+    var porArt = questoesPorArtigo(l.rec);
+    return l.rec.partes.map(function (p) {
+      var arts = LeiSecaPartes.artigos(l.rec, p);
+      return { parte: p, arts: arts, qs: arts.reduce(function (r, a) { return r.concat(porArt[a.id]); }, []) };
+    });
+  }
+  function contarLei(l) { return l.rec ? contar(l.rec.qs, l.prog || { r: {} }) : { feitas: 0, certas: 0, erradas: 0, pct: null }; }
+  function somar(leis) {
+    var t = { feitas: 0, certas: 0, total: 0 };
+    leis.forEach(function (l) { var c = contarLei(l); t.feitas += c.feitas; t.certas += c.certas; t.total += l.questoes; });
+    t.pct = t.feitas ? Math.round(t.certas / t.feitas * 100) : null;
+    return t;
+  }
+  // Linha da matéria, como nas outras abas; a trilha tem um traço por parte (ou por lei), preenchido pelas questões feitas.
+  function linhaMateria(d, leis) {
+    var s = somar(leis), np = leis.reduce(function (n, l) { return n + (l.nPartes || 0); }, 0);
+    var trilha = el('div', { class: 'trilha-aulas ls-trilha' });
+    leis.forEach(function (l) {
+      trechosDaLei(l).forEach(function (t) {
+        var c = contar(t.qs, l.prog || { r: {} });
+        trilha.appendChild(el('i', { title: l.nome + (t.parte ? ', ' + t.parte.nome : '') + ': ' + c.feitas + ' de ' + nQuestoes(t.qs.length) }, el('b', { style: { width: (t.qs.length ? c.feitas / t.qs.length * 100 : 0) + '%' } })));
+      });
+    });
+    var linha = el('div', { class: 'linha-disciplina linha-questoes linha-lei', style: { borderLeftColor: d.cor } }, [
+      el('div', null, [
+        el('div', { class: 'linha-teoria-cab' }, [
+          el('span', { class: 'bolinha', style: { background: d.cor } }), el('span', { class: 'linha-nome', text: d.nome }),
+          el('span', { class: 'linha-teoria-numeros' }, [el('strong', { title: 'Acerto na Lei Seca', text: s.pct == null ? '—' : s.pct + '%' }), el('span', { text: UI.fmtNum(s.feitas) + ' de ' + nQuestoes(s.total) })])
+        ]), trilha
+      ]),
+      el('div', { class: 'linha-teoria-estudo' }, [el('span', { class: 'metrica-rotulo', text: 'Leis' }), el('strong', { text: plural(leis.length, 'lei', 'leis') + (np ? ' · ' + plural(np, 'parte', 'partes') : '') })]),
       el('div', { class: 'par-botoes' }, [
-        el('button', { type: 'button', class: 'par-editar', title: 'Editar, atualizar ou excluir ' + l.nome, onclick: function () { LeiSecaDados.carregar(l.id).then(function (x) { if (x.lei) abrirImportar(x.lei); }); } }, UI.icone('engrenagem')),
-        el('a', { class: 'par-abrir', href: '#/lei-seca/' + l.id + (ult ? '/' + ult.id : '') }, ult ? 'Continuar no ' + ult.rotulo : 'Começar')
+        d.id === 'sem' ? null : el('button', { type: 'button', class: 'par-editar', title: 'Editar disciplina (nome, cor, peso)', onclick: function () { Teoria.editarDisciplina(d); } }, UI.icone('engrenagem')),
+        el('a', { class: 'par-abrir', href: '#/lei-seca/m/' + d.id }, ['Abrir matéria', UI.icone('seta')])
       ])
     ]);
+    linha.style.setProperty('--cor', d.cor);
+    return linha;
   }
 
+  // ---------- A matéria: as leis e as partes de cada uma ----------
+  function renderMateria(raiz, discId) {
+    v = null;
+    var d = discId === 'sem' ? SEM_MATERIA : Dados.disciplina(discId);
+    if (!d) { location.replace('#/lei-seca'); return; }
+    var sub = el('div', { class: 'pagina-subtitulo', text: 'Carregando as leis…' }), caixa = el('div');
+    function adicionar() { abrirImportar(null, d.id); }
+    raiz.appendChild(el('div', { class: 'pagina-topo' }, [
+      el('div', null, [el('a', { class: 'ls-voltar', href: '#/lei-seca', text: '← Lei Seca' }), el('h1', { class: 'pagina-titulo', text: d.nome }), sub]),
+      el('div', { class: 'pagina-acoes' }, UI.botao('Adicionar lei', adicionar, 'btn-primario', 'upload'))
+    ]));
+    raiz.appendChild(caixa);
+    function desenhar() {
+      return LeiSecaDados.listar().then(function (todas) {
+        if (!caixa.isConnected) return [];
+        var leis = todas.filter(function (l) { var x = Dados.disciplina(l.disciplinaId); return (x ? x.id : 'sem') === d.id; }), s = somar(leis);
+        caixa.innerHTML = '';
+        sub.textContent = s.feitas ? UI.fmtNum(s.feitas) + ' de ' + UI.fmtNum(s.total) + ' questões feitas, ' + s.pct + '% de acerto' : nQuestoes(s.total);
+        if (!leis.length) { sub.textContent = ''; caixa.appendChild(el('div', { class: 'vazio' }, [el('p', { class: 'vazio-destaque', text: 'Nenhuma lei nesta matéria.' }), el('div', { class: 'vazio-acoes' }, UI.botao('Adicionar lei', adicionar, 'btn-primario', 'upload'))])); return leis; }
+        leis.forEach(function (l) { caixa.appendChild(caixaLei(l, d)); });
+        return leis;
+      });
+    }
+    // Mostra o que já está aqui; depois busca o que mudou em outro aparelho.
+    desenhar().then(function (leis) {
+      if (!window.Nuvem || !Nuvem.podeGravar || !Nuvem.podeGravar() || !leis.length) return;
+      return Promise.all(leis.map(function (l) { return LeiSecaDados.carregar(l.id); })).then(function () { if (caixa.isConnected) return desenhar(); });
+    }).catch(function (e) { caixa.appendChild(el('p', { class: 'erro-form', text: 'Não foi possível abrir as leis: ' + e.message })); });
+  }
+  function caixaLei(l, d) {
+    var ts = trechosDaLei(l), temPartes = !!(ts[0] && ts[0].parte), ult = ultimos()[l.id], dentro = {}, fora = 0;
+    if (temPartes) {
+      ts.forEach(function (t) { t.arts.forEach(function (a) { dentro[a.id] = true; }); });
+      fora = l.rec.artigos.filter(function (a) { return !dentro[a.id]; }).length;
+    }
+    function editar() { LeiSecaDados.obter(l.id).then(function (rec) { if (rec) abrirImportar(rec); }); }
+    var c = el('div', { class: 'lista-disciplinas ls-lei', style: { borderLeftColor: d.cor } }, [
+      el('div', { class: 'ls-lei-cab' }, [
+        el('strong', { text: l.nome }),
+        el('span', { class: 'data-fraca', text: temPartes ? plural(ts.length, 'parte', 'partes') + (fora ? ' · ' + plural(fora, 'artigo fora das partes', 'artigos fora das partes') : '') : plural(l.artigos, 'artigo', 'artigos') }),
+        el('span', { class: 'ls-lei-acoes' }, l.rec ? [
+          temPartes ? el('a', { class: 'ls-mini', href: '#/lei-seca/' + l.id, text: 'Lei inteira' }) : null,
+          mini(temPartes ? 'Editar partes' : 'Dividir em partes', function () { dividir(l.id); }),
+          el('button', { type: 'button', class: 'ls-mini', title: 'Editar, atualizar ou excluir ' + l.nome, 'aria-label': 'Editar ' + l.nome, onclick: editar }, UI.icone('engrenagem'))
+        ] : el('span', { class: 'data-fraca', text: 'Baixando da nuvem…' }))
+      ])
+    ].concat(ts.map(function (t) { return linhaTrecho(l, t, ult); })));
+    c.style.setProperty('--cor', d.cor);
+    return c;
+  }
+  function linhaTrecho(l, t, ult) {
+    var c = contar(t.qs, l.prog || { r: {} }), n = t.qs.length, p = t.parte, b = p && LeiSecaPartes.bloco(l.rec, p);
+    var onde = ult && ult.p ? ult.p[p ? p.id : 'inteira'] : !p && ult, atual = !!(p && ult && ult.parte === p.id);
+    return el('a', { class: 'ls-trecho' + (atual ? ' atual' : ''), href: '#/lei-seca/' + l.id + (p ? '/p-' + p.id : '') + (onde ? '/' + onde.id : '') }, [
+      b || p ? el('span', { class: 'ls-trecho-bl', text: b ? b.nome : '' }) : null,
+      el('span', { class: 'ls-trecho-nome' }, [el('b', { text: p ? p.nome : 'Lei inteira' }), el('span', { text: t.arts ? LeiSecaPartes.rotulo(l.rec, t.arts) : plural(l.artigos, 'artigo', 'artigos') })]),
+      el('span', { class: 'ls-trecho-qs' }, n ? [UI.fmtNum(c.feitas) + ' de ' + nQuestoes(n), el('i', null, el('b', { style: { width: c.feitas / n * 100 + '%' } }))] : 'sem questões'),
+      el('span', { class: 'ls-trecho-pct', title: 'Acerto', text: c.pct == null ? '—' : c.pct + '%' }),
+      el('span', { class: 'ls-trecho-ir', text: (onde ? 'Continuar no ' + onde.rotulo : 'Começar') + ' →' })
+    ]);
+  }
+  function dividir(id) {
+    LeiSecaDados.obter(id).then(function (rec) {
+      if (!rec) return;
+      var porArt = questoesPorArtigo(rec), n = {};
+      Object.keys(porArt).forEach(function (k) { n[k] = porArt[k].length; });
+      LeiSecaPartes.editar(rec, n, function (partes) {
+        rec.partes = partes;
+        LeiSecaDados.salvar(rec).then(function () { v = null; UI.aviso(partes.length ? 'Partes salvas' : 'A lei voltou a ficar inteira'); App.atualizar(); }).catch(function (e) { alert('Não foi possível salvar as partes: ' + e.message); });
+      });
+    });
+  }
   // ---------- Adicionar ou atualizar ----------
-  function abrirImportar(rec) {
+  function abrirImportar(rec, discId) {
     var leiLida = null, qsLidas = null;
     var nome = el('input', { type: 'text', value: rec ? rec.nome : '', placeholder: 'Ex.: LGPD', maxlength: 80 });
-    var disc = el('select', null, [el('option', { value: '', text: 'Nenhuma' })].concat(Dados.disciplinas().map(function (d) { return el('option', { value: d.id, text: d.nome, selected: !!rec && rec.disciplinaId === d.id }); })));
+    var disc = el('select', null, [el('option', { value: '', text: 'Nenhuma' })].concat(Dados.disciplinas().map(function (d) { return el('option', { value: d.id, text: d.nome, selected: (rec ? rec.disciplinaId : discId) === d.id }); })));
     var fLei = el('input', { type: 'file', accept: '.html,.htm,.pdf,text/html,application/pdf', onchange: function () { ler(fLei.files[0], 'lei'); } });
     var fQs = el('input', { type: 'file', accept: '.md,.txt,text/markdown,text/plain', onchange: function () { ler(fQs.files[0], 'qs'); } });
     var trocar = el('input', { type: 'checkbox' });
@@ -121,18 +242,19 @@ var LeiSeca = (function () {
       var base = leiLida || rec;
       if (!nome.value.trim()) return falha('Dê um nome à lei.');
       if (!base) return falha('Envie o arquivo da lei (HTML do Planalto ou PDF).');
-      var novo = { id: rec ? rec.id : LeiSecaDados.novoId(), v: 2, nome: nome.value.trim(), ementa: leiLida ? leiLida.nome : base.ementa || '', disciplinaId: disc.value, divisoes: base.divisoes, artigos: base.artigos, qs: questoesFinais(), criadaEm: rec ? rec.criadaEm : Date.now() };
+      var novo = { id: rec ? rec.id : LeiSecaDados.novoId(), v: 2, nome: nome.value.trim(), ementa: leiLida ? leiLida.nome : base.ementa || '', disciplinaId: disc.value, divisoes: base.divisoes, artigos: base.artigos, qs: questoesFinais(), partes: rec && rec.partes ? rec.partes : [], criadaEm: rec ? rec.criadaEm : Date.now() };
       LeiSecaDados.salvar(novo).then(function () {
         v = null;
         UI.aviso(rec ? 'Lei atualizada' : 'Lei adicionada');
-        if (rec) App.atualizar(); else location.hash = '#/lei-seca/' + novo.id;
+        var destino = '#/lei-seca/m/' + (novo.disciplinaId || 'sem');
+        if (rec || location.hash === destino) App.atualizar(); else location.hash = destino;
       }).catch(function (e) { alert('Não foi possível guardar a lei: ' + e.message); });
     }
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }, { texto: rec ? 'Salvar' : 'Adicionar', classe: 'btn-primario', acao: salvar }];
     if (rec) botoes.unshift({ texto: 'Excluir', classe: 'btn-perigo btn-esquerda', acao: function () {
       setTimeout(function () {
         UI.confirmar('Excluir "' + rec.nome + '" com as questões, as respostas e os destaques? Não dá para desfazer.', function () {
-          LeiSecaDados.apagar(rec.id).then(function () { v = null; UI.aviso('Lei excluída'); if (location.hash === '#/lei-seca') App.atualizar(); else location.hash = '#/lei-seca'; });
+          LeiSecaDados.apagar(rec.id).then(function () { v = null; UI.aviso('Lei excluída'); if (/^#\/lei-seca(\/m\/|$)/.test(location.hash)) App.atualizar(); else location.hash = '#/lei-seca'; });
         });
       }, 0);
     } });
@@ -147,7 +269,8 @@ var LeiSeca = (function () {
 
   // ---------- A lei aberta ----------
   function preparar(id, lei, prog, com) {
-    var x = { id: id, lei: lei, prog: prog, com: com || {}, caixasCom: {}, partes: {}, artDaParte: {}, qsArt: {}, porParte: {}, nivel: {}, soltas: [], abertos: {}, ordem: 'lei', ferr: '', cor: CORES[0][0] };
+    lei.partes = lei.partes || [];
+    var x = { id: id, lei: lei, prog: prog, com: com || {}, caixasCom: {}, partes: {}, artDaParte: {}, qsArt: {}, porParte: {}, soltas: [], abertos: {}, ordem: 'lei', ferr: '', cor: CORES[0][0] };
     try { var c = localStorage.getItem(CHAVE_COR); if (CORES.some(function (k) { return k[0] === c; })) x.cor = c; } catch (e) { /* preferência */ }
     lei.artigos.forEach(function (a) { x.qsArt[a.id] = []; a.partes.forEach(function (p) { x.partes[p.id] = p; x.artDaParte[p.id] = a; }); });
     x.alvo = {};
@@ -158,9 +281,17 @@ var LeiSeca = (function () {
       x.porParte[p] = (x.porParte[p] || 0) + 1;
       x.qsArt[x.artDaParte[p].id].push(q);
     });
+    return x;
+  }
+  // O que está na tela: a lei inteira ou só os artigos de uma parte (as estrelas comparam os artigos do recorte).
+  function recortar(x, parteId) {
+    var lei = x.lei, parte = lei.partes.filter(function (p) { return p.id === parteId; })[0] || null;
+    x.parteId = parte ? parte.id : ''; x.parte = parte; x.foiPara = null; x.nivel = {};
+    x.arts = parte ? LeiSecaPartes.artigos(lei, parte) : lei.artigos;
+    x.qs = parte ? x.arts.reduce(function (r, a) { return r.concat(x.qsArt[a.id]); }, []) : lei.qs;
     // Quem soma a primeira metade das questões tem 3 estrelas; até 80%, 2; o restante, 1. Empatados ficam juntos.
-    x.rank = lei.artigos.filter(function (a) { return x.qsArt[a.id].length; }).sort(function (a, b) { return x.qsArt[b.id].length - x.qsArt[a.id].length; });
-    x.total = lei.qs.length - x.soltas.length;
+    x.rank = x.arts.filter(function (a) { return x.qsArt[a.id].length; }).sort(function (a, b) { return x.qsArt[b.id].length - x.qsArt[a.id].length; });
+    x.total = x.qs.length - (parte ? 0 : x.soltas.length);
     var soma = 0, antQ = -1, antN = 0;
     x.rank.forEach(function (a) {
       var n = x.qsArt[a.id].length;
@@ -170,7 +301,7 @@ var LeiSeca = (function () {
     return x;
   }
 
-  function renderLei(raiz, id, artId) {
+  function renderLei(raiz, id, parteId, artId) {
     fecharFlutuante();
     if (!v || v.id !== id) {
       v = null;
@@ -183,27 +314,30 @@ var LeiSeca = (function () {
       }).catch(function (e) { raiz.innerHTML = ''; raiz.appendChild(el('p', { class: 'erro-form', text: 'Não foi possível abrir a lei: ' + e.message })); });
       return;
     }
+    if (v.parteId !== parteId) recortar(v, parteId);
+    if (parteId && !v.parte) { location.replace('#/lei-seca/' + id); return; } // a parte foi excluída
     v.nums = el('div', { class: 'ls-nums' });
     v.folha = el('div', { class: 'ls-folha' });
     v.sum = el('nav', { class: 'ls-sum', 'aria-label': 'Artigos' });
     raiz.appendChild(el('div', { class: 'pagina-topo ls-cab' }, [
       el('div', null, [
-        el('a', { class: 'ls-voltar', href: '#/lei-seca', text: '← Lei Seca' }),
-        el('h1', { class: 'pagina-titulo', text: v.lei.nome }),
-        v.lei.ementa && v.lei.ementa !== v.lei.nome ? el('div', { class: 'pagina-subtitulo', text: emFrase(v.lei.ementa) }) : null
+        linkMateria(v.lei.disciplinaId),
+        el('h1', { class: 'pagina-titulo', text: v.parte ? v.parte.nome : v.lei.nome }),
+        v.parte ? el('div', { class: 'pagina-subtitulo', text: v.lei.nome + ', ' + LeiSecaPartes.rotulo(v.lei, v.arts).replace(/^Art/, 'art') })
+          : v.lei.ementa && v.lei.ementa !== v.lei.nome ? el('div', { class: 'pagina-subtitulo', text: emFrase(v.lei.ementa) }) : null,
+        trocaDeParte()
       ]),
       el('div', { class: 'pagina-acoes' }, [v.nums, UI.botaoEngrenagem(function () { abrirImportar(v.lei); }, 'Editar ou atualizar a lei')])
     ]));
     raiz.appendChild(el('div', { class: 'ls-grade' }, [v.sum, v.col = el('div', { class: 'ls-col' }, [barraDestaques(), v.folha])]));
     desenharSumario();
-    var ant = null;
-    v.lei.artigos.forEach(function (a) {
-      var d = v.lei.divisoes[a.divisao];
-      if (d && a.divisao !== ant) v.folha.appendChild(el('div', { class: 'ls-divisao', text: nomeDivisao(d) }));
-      ant = a.divisao;
+    var ant = [];
+    v.arts.forEach(function (a) {
+      ant = divisoesNovas(a, ant, function (t) { v.folha.appendChild(el('div', { class: 'ls-divisao', text: t })); });
       v.folha.appendChild(desenharArtigo(a));
     });
-    if (v.soltas.length) {
+    if (v.parte) v.folha.appendChild(fimDaParte());
+    if (!v.parte && v.soltas.length) {
       var s = { id: 'soltas', rotulo: 'fim da lei' }; v.qsArt.soltas = v.soltas;
       v.folha.appendChild(el('div', { class: 'ls-divisao', text: 'Questões sem artigo nesta lei' }));
       v.folha.appendChild(faixa(s));
@@ -212,13 +346,42 @@ var LeiSeca = (function () {
     mostrarFerramenta();
     if (artId && v.foiPara !== artId) { v.foiPara = artId; setTimeout(function () { irPara(artId, true); }, 0); }
   }
+  // Título, capítulo e seção que começam neste artigo (os de cima também, quando mudam junto).
+  function divisoesNovas(a, ant, f) {
+    var c = a.divisao == null ? [] : LeiSecaPartes.cadeia(v.lei, a.divisao);
+    c.forEach(function (i) { if (ant.indexOf(i) < 0) f(nomeDivisao(v.lei.divisoes[i])); });
+    return c;
+  }
+  function linkMateria(discId) {
+    var d = Dados.disciplina(discId);
+    return el('a', { class: 'ls-voltar', href: '#/lei-seca/m/' + (d ? d.id : 'sem'), text: '← ' + (d ? d.nome : 'Lei Seca') });
+  }
+  function nomeDaParte(p) { var b = LeiSecaPartes.bloco(v.lei, p); return (b ? b.nome + ' · ' : '') + p.nome; }
+  function hrefParte(p) { return '#/lei-seca/' + v.id + (p ? '/p-' + p.id : ''); }
+  function trocaDeParte() {
+    var ps = v.lei.partes, i = ps.indexOf(v.parte);
+    if (!ps.length) return null;
+    function seta(t, titulo, p) { return el('button', { type: 'button', class: 'ls-seta', title: titulo, 'aria-label': titulo, disabled: !p, text: t, onclick: function () { location.hash = hrefParte(p); } }); }
+    return el('div', { class: 'ls-troca' }, [
+      seta('←', 'Parte anterior', i > 0 ? ps[i - 1] : null),
+      el('select', { 'aria-label': 'Parte da lei', onchange: function (e) { location.hash = hrefParte(ps[Number(e.target.value)]); } }, ps.map(function (p, k) { return el('option', { value: String(k), text: nomeDaParte(p), selected: k === i }); }).concat(el('option', { value: '-1', text: 'Lei inteira', selected: i < 0 }))),
+      seta('→', 'Próxima parte', ps[i + 1])
+    ]);
+  }
+  function fimDaParte() {
+    var ps = v.lei.partes, i = ps.indexOf(v.parte), prox = ps[i + 1], b = prox && LeiSecaPartes.bloco(v.lei, prox);
+    return el('div', { class: 'ls-fim' }, [
+      el('div', null, [el('strong', { text: 'Fim desta parte' }), prox ? el('div', { class: 'data-fraca', text: 'Próxima: ' + prox.nome + ', ' + LeiSecaPartes.rotulo(v.lei, LeiSecaPartes.artigos(v.lei, prox)).replace(/^Art/, 'art') }) : null]),
+      prox ? el('a', { class: 'btn btn-primario', href: hrefParte(prox), text: 'Ir para ' + (b ? 'o ' + b.nome : 'a próxima parte') }) : el('a', { class: 'btn btn-secundario', href: '#/lei-seca/m/' + (Dados.disciplina(v.lei.disciplinaId) ? v.lei.disciplinaId : 'sem'), text: 'Voltar à matéria' })
+    ]);
+  }
   function emFrase(t) { return t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; }
   function nomeDivisao(d) { return d.rotulo + (d.nome && !/^\(/.test(d.nome) ? ' · ' + d.nome : ''); }
   function numeros() {
     if (!v || !v.nums) return;
-    var c = contar(v.lei.qs);
+    var c = contar(v.qs);
     v.nums.innerHTML = '';
-    [[UI.fmtNum(v.lei.artigos.length), 'artigos'], [UI.fmtNum(c.feitas) + '/' + UI.fmtNum(v.lei.qs.length), 'questões feitas'], [c.pct == null ? '—' : c.pct + '%', 'de acerto']].forEach(function (x) {
+    [[UI.fmtNum(v.arts.length), v.arts.length === 1 ? 'artigo' : 'artigos'], [UI.fmtNum(c.feitas) + '/' + UI.fmtNum(v.qs.length), 'questões feitas'], [c.pct == null ? '—' : c.pct + '%', 'de acerto']].forEach(function (x) {
       v.nums.appendChild(el('div', null, [el('strong', { text: x[0] }), x[1]]));
     });
   }
@@ -229,7 +392,7 @@ var LeiSeca = (function () {
   function desenharArtigo(a) {
     var q = v.qsArt[a.id].length, n = v.nivel[a.id], pct = q ? Math.round(q / v.total * 100) : 0;
     return el('section', { class: 'ls-artigo', id: 'ls-' + a.id }, [
-      n ? el('div', { class: 'ls-imp' }, [estrelas(n), nQuestoes(q) + ' (' + (pct || 'menos de 1') + '% do total)']) : null,
+      n ? el('div', { class: 'ls-imp' }, [estrelas(n), nQuestoes(q) + ' (' + (pct || 'menos de 1') + (v.parte ? '% desta parte)' : '% do total)')]) : null,
       a.rubrica ? el('div', { class: 'ls-rubrica', text: a.rubrica }) : null,
       el('div', null, a.partes.map(desenharParte)),
       comentario(a),
@@ -261,11 +424,12 @@ var LeiSeca = (function () {
     v.sum.appendChild(el('div', { class: 'ls-ordem' }, [['lei', 'Ordem da lei'], ['cob', 'Mais cobrados']].map(function (x) {
       return el('button', { type: 'button', class: v.ordem === x[0] ? 'ativo' : '', 'aria-pressed': String(v.ordem === x[0]), text: x[1], onclick: function () { v.ordem = x[0]; desenharSumario(); } });
     })));
-    var ult = null, lista = el('div', { class: 'ls-sum-lista' });
-    (v.ordem === 'cob' ? v.rank : v.lei.artigos).forEach(function (a) {
-      var d = v.lei.divisoes[a.divisao], t = v.ordem === 'cob' ? NOMES_NIVEL[v.nivel[a.id]] + 's' : d ? nomeDivisao(d) : '', q = v.qsArt[a.id].length;
-      if (t && t !== ult) lista.appendChild(el('div', { class: 'ls-sum-div', text: t }));
-      ult = t;
+    var ult = v.ordem === 'cob' ? null : [], lista = el('div', { class: 'ls-sum-lista' });
+    function titulo(t) { lista.appendChild(el('div', { class: 'ls-sum-div', text: t })); }
+    (v.ordem === 'cob' ? v.rank : v.arts).forEach(function (a) {
+      var q = v.qsArt[a.id].length, n = v.nivel[a.id];
+      if (v.ordem !== 'cob') ult = divisoesNovas(a, ult, titulo);
+      else if (n !== ult) { titulo(NOMES_NIVEL[n] + 's'); ult = n; }
       lista.appendChild(el('button', { type: 'button', class: 'ls-sum-art' + (q ? '' : ' sem'), onclick: function () { irPara(a.id); } }, [el('span', { text: a.rotulo }), q ? estrelas(v.nivel[a.id]) : el('span'), el('span', { class: 'ls-sum-n', text: q || '' })]));
     });
     v.sum.appendChild(lista);
@@ -277,7 +441,10 @@ var LeiSeca = (function () {
   function lembrarArtigo(artId) {
     var a = v && v.lei.artigos.filter(function (x) { return x.id === artId; })[0];
     if (!a) return;
-    var u = ultimos(); u[v.id] = { id: a.id, rotulo: a.rotulo };
+    // "p" guarda também onde parou em cada parte.
+    var u = ultimos(), p = (u[v.id] && u[v.id].p) || {}, onde = { id: a.id, rotulo: a.rotulo };
+    p[v.parteId || 'inteira'] = onde;
+    u[v.id] = { id: a.id, rotulo: a.rotulo, parte: v.parteId, t: Date.now(), p: p };
     try { localStorage.setItem(CHAVE_ULTIMO, JSON.stringify(u)); } catch (e) { /* preferência */ }
   }
   // Onde a leitura está: o artigo que ocupa o alto da tela (lembrado para "Continuar no Art. N").
@@ -464,7 +631,7 @@ var LeiSeca = (function () {
       flutuar(el('div', { class: 'leitor-flutuante leitor-cores' }, bolinhas(v.cor, function (c) { fecharFlutuante(); usarCor(c); })), r.left + 11, r.bottom - 8);
     } });
     v.dicaBarra = el('span', { class: 'ls-barra-dica' });
-    var ir = el('select', { class: 'ls-ir', 'aria-label': 'Ir para o artigo', onchange: function () { if (ir.value) irPara(ir.value); ir.value = ''; } }, [el('option', { value: '', text: 'Artigo…' })].concat(v.lei.artigos.map(function (a) { var n = v.nivel[a.id]; return el('option', { value: a.id, text: a.rotulo + (n ? ' ' + '★★★'.slice(0, n) : '') }); })));
+    var ir = el('select', { class: 'ls-ir', 'aria-label': 'Ir para o artigo', onchange: function () { if (ir.value) irPara(ir.value); ir.value = ''; } }, [el('option', { value: '', text: 'Artigo…' })].concat(v.arts.map(function (a) { var n = v.nivel[a.id]; return el('option', { value: a.id, text: a.rotulo + (n ? ' ' + '★★★'.slice(0, n) : '') }); })));
     return el('div', { class: 'ls-barra' }, [
       bt('g', 'Marca-texto (teclas 1 a 5 trocam a cor)', [UI.icone('grifo'), el('span', { class: 'ls-bt-nome', text: 'Marca-texto' })]), v.bola, el('span', { class: 'ls-sep' }),
       bt('b', 'Negrito (Ctrl+B)', el('b', { text: 'N' })), bt('cv', 'Letra vermelha', el('span', { class: 'ls-a ls-cv', text: 'A' })), bt('ca', 'Letra azul', el('span', { class: 'ls-a ls-ca', text: 'A' })), bt('m', 'Maiúsculas', el('span', { class: 'ls-a-m', text: 'AA' })), el('span', { class: 'ls-sep' }),
@@ -529,22 +696,23 @@ var LeiSeca = (function () {
   ['pointerdown', 'pointermove', 'keydown', 'scroll'].forEach(function (n) { window.addEventListener(n, function () { tempo.mexeu = Date.now(); }, { passive: true }); });
   setInterval(function () {
     if (!aberta() || document.visibilityState !== 'visible' || Date.now() - tempo.mexeu > 180000) return;
-    if (tempo.id !== v.id) tempo = { id: v.id, seg: 0, mexeu: tempo.mexeu, lei: v.lei };
+    if (tempo.id !== v.id) tempo = { id: v.id, seg: 0, mexeu: tempo.mexeu, lei: v.lei, nomes: {} };
     tempo.lei = v.lei;
+    tempo.nomes[v.parte ? v.parte.nome : ''] = true;
     tempo.seg += 5;
   }, 5000);
   window.addEventListener('hashchange', function () {
     fecharFlutuante();
     if (!tempo.id || location.hash.indexOf('#/lei-seca/' + tempo.id) === 0) return;
     var t = tempo; tempo = { id: null, seg: 0, mexeu: t.mexeu };
-    var d = t.lei && Dados.disciplina(t.lei.disciplinaId), min = Math.round(t.seg / 60);
+    var d = t.lei && Dados.disciplina(t.lei.disciplinaId), min = Math.round(t.seg / 60), ps = Object.keys(t.nomes || {}), oQue = t.lei && t.lei.nome + (ps.length === 1 && ps[0] ? ' (' + ps[0] + ')' : '');
     // Com o cronômetro ligado, o tempo já está sendo contado por ele.
     if (t.seg < 120 || !d || Sessao.cronometroAtivo()) return;
     setTimeout(function () {
-      UI.modal('Lançar o tempo de Lei Seca?', [el('p', { text: 'Você estudou ' + t.lei.nome + ' por ' + min + ' min. Quer lançar esse tempo em ' + d.nome + '?' })], [
+      UI.modal('Lançar o tempo de Lei Seca?', [el('p', { text: 'Você estudou ' + oQue + ' por ' + min + ' min. Quer lançar esse tempo em ' + d.nome + '?' })], [
         { texto: 'Agora não', classe: 'btn-secundario' },
         { texto: 'Lançar ' + min + ' min', classe: 'btn-primario', acao: function () {
-          Dados.criarSessao({ data: UI.hoje(), disciplinaId: d.id, tipo: 'teoria', segundos: min * 60, lei: t.lei.nome });
+          Dados.criarSessao({ data: UI.hoje(), disciplinaId: d.id, tipo: 'teoria', segundos: min * 60, lei: oQue });
           App.atualizar();
           UI.aviso('Estudo lançado');
         } }

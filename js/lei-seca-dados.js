@@ -1,6 +1,6 @@
 // Lei Seca: cada lei fica fora dos dados principais, em dois registros:
 //   {id}    = o texto da lei e as questões C/E (muda só ao importar)
-//             { id, v: 2, nome, ementa, disciplinaId, divisoes, artigos, qs, criadaEm, atualizadoEm }
+//             { id, v: 2, nome, ementa, disciplinaId, divisoes, artigos, qs, partes (ver lei-seca-partes.js), criadaEm, atualizadoEm }
 //   {id}_p  = o andamento (muda a cada resposta ou destaque; é pequeno)
 //             { id, v: 2, prog: true, r: { questaoId: { r: 'C'|'E'|'', t, e: vezes que errou } },
 //               d: { parteId: { t, s: [trechos destacados] } }, c: { artigoId: { t } }, atualizadoEm }
@@ -44,7 +44,7 @@ var LeiSecaDados = (function () {
   function nuvemPronta() { return !!(window.Nuvem && Nuvem.podeGravar && Nuvem.podeGravar() && Nuvem.salvarLei); }
   function novoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function andamentoVazio(leiId) { return { id: leiId + '_p', v: VERSAO, prog: true, r: {}, d: {}, c: {}, atualizadoEm: 0 }; }
-  function info(rec) { return { v: VERSAO, nome: rec.nome || '', ementa: rec.ementa || '', disciplinaId: rec.disciplinaId || '', artigos: (rec.artigos || []).length, questoes: (rec.qs || []).length, atualizadoEm: rec.atualizadoEm || 0 }; }
+  function info(rec) { return { v: VERSAO, nome: rec.nome || '', ementa: rec.ementa || '', disciplinaId: rec.disciplinaId || '', artigos: (rec.artigos || []).length, questoes: (rec.qs || []).length, nPartes: (rec.partes || []).length, atualizadoEm: rec.atualizadoEm || 0 }; }
 
   // Junta dois andamentos: em cada questão e em cada dispositivo vale a marca mais recente.
   function juntar(a, b) {
@@ -101,7 +101,7 @@ var LeiSecaDados = (function () {
     return todos().then(function (recs) {
       var prog = {}, porId = {};
       recs.forEach(function (r) { if (r.prog) prog[r.id] = r; });
-      recs.forEach(function (r) { if (!r.prog && !r.com) porId[r.id] = Object.assign({ id: r.id, local: true, qs: r.qs, prog: prog[r.id + '_p'] || null }, info(r)); });
+      recs.forEach(function (r) { if (!r.prog && !r.com) porId[r.id] = Object.assign({ id: r.id, local: true, rec: r, prog: prog[r.id + '_p'] || null }, info(r)); });
       function lista() { return Object.keys(porId).map(function (k) { return porId[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }); }); }
       if (!nuvemPronta()) return lista();
       return Nuvem.listarLeisInfo().then(function (ix) {
