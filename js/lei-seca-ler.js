@@ -3,15 +3,21 @@
 var LeiSecaLer = (function () {
 
   // ---------- Texto ----------
-  function limparEspacos(s) { return String(s || '').replace(/[   \t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim(); }
+  // Também tira ícones (fontes de ícones usam a área de uso privado do Unicode, ex.: o ícone antes de cada artigo
+  // no PDF impresso do Planalto) e caracteres invisíveis.
+  function limparEspacos(s) {
+    return String(s || '').replace(/[-​-‍﻿]/g, ' ').replace(/[   \t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  }
   function semAcento(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 
   // Citações de alteração e notas entre parênteses (só as que começam com estas palavras).
   var CITACAO = /\(\s*(?:reda[çc][ãa]o\s+dad|inclu[íi]d|revogad|vide\b|vig[êe]ncia|promulga|regulamento|produ[çc][ãa]o\s+de\s+efeito|vetad|declara[çc][ãa]o\s+de\s+inconstitucionalidade|renumerad|acrescid|alterad|suprimid|express[ãa]o\s|com\s+reda[çc][ãa]o|transformad|convers[ãa]o\s+da|mantid|restabelecid|arquivad|ver\s+(?:adi|lei)|v\.\s*adi|adi\s|adin)(?:[^()]|\([^()]*\))*\)/gi;
 
+  // Começo de citação que ficou sem o fim (cortado pela quebra de página do PDF): sai do fim do texto.
+  var CITACAO_ABERTA = /\s*\(\s*(?:reda[çc][ãa]o\s+dad|inclu[íi]d|revogad|vide\b|vig[êe]ncia|renumerad|acrescid|alterad|suprimid|com\s+reda[çc][ãa]o|vetad|regulamento|promulga)[^()]*$/i;
   function tirarCitacoes(texto, cont) {
     var antes = texto;
-    var t = texto.replace(CITACAO, function () { cont.citacoes++; return ''; });
+    var t = texto.replace(CITACAO, function () { cont.citacoes++; return ''; }).replace(CITACAO_ABERTA, function () { cont.citacoes++; return ''; });
     if (t !== antes) t = limparEspacos(t.replace(/\s+([.;:,])/g, '$1'));
     return t;
   }
@@ -34,14 +40,15 @@ var LeiSecaLer = (function () {
       catch (e) { texto = new TextDecoder('windows-1252').decode(bytes); }
       var doc = new DOMParser().parseFromString(texto, 'text/html');
       var cont = { riscados: 0, citacoes: 0 };
-      doc.querySelectorAll('strike, s, del').forEach(function (n) { if (limparEspacos(n.textContent)) cont.riscados++; n.remove(); });
+      doc.querySelectorAll('strike, s, del, [style*="line-through"]').forEach(function (n) { if (limparEspacos(n.textContent)) cont.riscados++; n.remove(); });
+      doc.querySelectorAll('a').forEach(function (n) { if (/^\(?\s*(vig[êe]ncia|regulamento|produ[çc][ãa]o de efeitos?|vide.*)\s*\)?$/i.test(limparEspacos(n.textContent))) n.remove(); });
       doc.querySelectorAll('script, style').forEach(function (n) { n.remove(); });
       // Um parágrafo por linha; tabelas viram uma linha por célula.
       var linhas = [];
       doc.querySelectorAll('p, h1, h2, h3, h4, td, li, blockquote').forEach(function (n) {
         if (n.querySelector('p, td, li')) return; // só os blocos mais internos
         var centro = (n.getAttribute('align') || '').toLowerCase() === 'center' || /text-align:\s*center/i.test(n.getAttribute('style') || '');
-        var t = limparEspacos(n.textContent);
+        var t = limparEspacos(n.textContent).replace(/^(Art\. \d) (\d+)\s*\./, '$1$2.').replace(/\s+([,;])/g, '$1');
         if (t) linhas.push({ texto: t, centro: centro });
       });
       return { origem: 'html', linhas: linhas, cont: cont, titulo: limparEspacos(doc.title) };
@@ -143,26 +150,34 @@ var LeiSecaLer = (function () {
         linhas.push(atual);
       }
     });
-    return linhas.map(function (l) {
+    var r = linhas.map(function (l) {
       var meio = (l.x + l.fim) / 2;
       return { texto: limparEspacos(l.texto), x: l.x, y: l.y, centro: Math.abs(meio - largura / 2) < largura * 0.08 && l.x > largura * 0.2, pdf: true };
     }).filter(function (l) { return l.texto; });
+    // Só as 2 primeiras e as 2 últimas linhas da página podem ser cabeçalho ou rodapé.
+    r.forEach(function (l, i) { l.borda = i < 2 || i >= r.length - 2; });
+    return r;
   }
 
-  // Cabeçalhos e rodapés repetidos em muitas páginas (e números de página).
+  // Cabeçalhos e rodapés repetidos em muitas páginas (e números de página). Só no topo ou no pé da página: linhas
+  // repetidas no meio do texto (como "Constitucional nº 18, de 1998)", fim de uma citação) ficam.
   function tirarRepetidas(linhas) {
     var conta = {};
-    linhas.forEach(function (l) { var k = l.texto.replace(/\d+/g, '#'); conta[k] = (conta[k] || 0) + 1; });
+    linhas.forEach(function (l) { if (l.borda) { var k = l.texto.replace(/\d+/g, '#'); conta[k] = (conta[k] || 0) + 1; } });
     return linhas.filter(function (l) {
+      if (!l.borda) return true;
       if (/^\d+\s*(\/\s*\d+)?$/.test(l.texto) || /^p[áa]gina\s+\d+/i.test(l.texto)) return false;
+      if (/^[^()]*\)\s*$/.test(l.texto)) return true; // fim de uma citação que começou na página anterior
       var k = l.texto.replace(/\d+/g, '#');
-      return !(conta[k] >= 4 && l.texto.length < 120 && !/^(Art|§|[IVXLC]+\s*[-–])/.test(l.texto));
+      return !(conta[k] >= 4 && l.texto.length < 160 && !/^(Art|§|[IVXLC]+\s*[-–])/.test(l.texto));
     });
   }
 
   // ---------- Estrutura ----------
-  var RE_ART = /^Art(?:igo)?\.?\s*(\d+(?:\.\d+)*)\s*([º°o]|\.)?\s*(-\s*[A-Z]{1,2}\b)?\s*[.\-–—:]?\s*(.*)$/;
-  var RE_PAR = /^(?:§\s*(\d+)\s*[º°o]?\s*(-\s*[A-Z]{1,2}\b)?|(Par[áa]grafo\s+[úu]nico))\s*[.\-–—:]?\s*(.*)$/i;
+  // Sufixo colado no número ("Art. 155-A."); "Art. 1º - A República…" não tem sufixo.
+  var RE_ART = /^Art(?:igo)?\.?\s*(\d+(?:\.\d+)*)\s*([º°o])?(-[A-Z]{1,2}(?![A-Za-zÀ-ÿ]))?\s*[.\-–—:]?\s*(.*)$/;
+  // Sufixo do parágrafo só em maiúscula e sem letra minúscula logo depois ("§ 2º-A." sim; "§ 2º - As mulheres" não).
+  var RE_PAR = /^(?:§\s*(\d+)\s*[º°o]?(-[A-Z]{1,2}(?![A-Za-zÀ-ÿ]))?|([Pp]ar[áa]grafo\s+[úÚuU]nico))\s*[.\-–—:]?\s*(.*)$/;
   var RE_INC = /^([IVXLCDM]{1,7})(\s*-\s*[A-Z]{1,2})?\s*[-–—.]\s*(.*)$/;
   var RE_ALI = /^([a-z]{1,2})\)\s*(.*)$/;
   var RE_DIV = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b\s*(.*)$/i;
@@ -185,6 +200,9 @@ var LeiSecaLer = (function () {
     var cont = { riscados: lido.cont.riscados, citacoes: 0, descartados: 0, repetidos: 0 };
     var nome = '', divisoes = [], artigos = [], art = null, ultimaParte = null, ultimoPar = null, ultimoInc = null;
     var rubrica = null, divPendente = null, comecou = false, terminou = false, porId = {};
+    // Blocos com numeração própria: o ADCT da Constituição (ou outro bloco que recomeça do Art. 1º, como um anexo).
+    var bloco = '', ultimoNum = 0, pausado = false;
+    var RE_ADCT = /^ATO\s+DAS\s+DISPOSI[ÇC][ÕO]ES\s+CONSTITUCIONAIS\s+TRANSIT[ÓO]RIAS/i;
 
     function novaParte(tipo, rotulo, texto, id, pai) {
       if (!art) return null;
@@ -201,7 +219,15 @@ var LeiSecaLer = (function () {
       if (terminou) return;
       var t = l.texto;
       if (!nome && /^(LEI|DECRETO|CONSTITUI[ÇC][ÃA]O|EMENDA|MEDIDA PROVIS|C[ÓO]DIGO)/i.test(t) && t.length < 200) nome = t;
-      if (comecou && /^(Bras[íi]lia|Rio de Janeiro),?\s+\d/.test(t)) { terminou = true; return; }
+      // "Brasília, 5 de outubro de 1988": fim do texto (assinaturas). Pausa até aparecer o ADCT ou um novo artigo.
+      if (comecou && /^(Bras[íi]lia|Rio de Janeiro),?\s+\d/.test(t)) { pausado = true; return; }
+      // (só depois do corpo da Constituição: o mesmo título aparece no índice, no topo da página)
+      if (RE_ADCT.test(t) && t.length < 140 && comecou && ultimoNum > 50 && bloco !== 'adct') {
+        bloco = 'adct'; ultimoNum = 0; pausado = false; ultimoPar = null; ultimoInc = null; art = null;
+        divisoes.push({ id: 'div' + divisoes.length, tipo: 'parte', nivel: 0, rotulo: 'ADCT', nome: 'Ato das Disposições Constitucionais Transitórias' });
+        return;
+      }
+      if (pausado && !RE_ART.test(t)) return;
       var m;
       // Divisão: centralizada, em maiúsculas ou no formato "Seção II", "Capítulo Único" (linha curta).
       if ((m = t.match(RE_DIV)) && t.length < 160 && (l.centro || /^[A-ZÀ-Ý\s\d]+$/.test(t.split(/\s+/)[0]) ||
@@ -214,9 +240,13 @@ var LeiSecaLer = (function () {
         return;
       }
       if ((m = t.match(RE_ART))) {
-        comecou = true;
+        comecou = true; pausado = false;
         var num = m[1], suf = m[3] ? m[3].replace(/[\s-]/g, '') : '';
-        var id = 'art-' + chaveNum(num, suf);
+        // Numeração que recomeça (sem o título do ADCT): é outro bloco, não uma redação repetida.
+        var numN = parseInt(String(num).replace(/\./g, ''), 10);
+        if (numN < ultimoNum - 10) bloco = bloco ? bloco + '2' : 'parte2';
+        ultimoNum = numN;
+        var id = 'art-' + (bloco ? bloco + '-' : '') + chaveNum(num, suf);
         // Mesmo artigo de novo: o Planalto deixa redações antigas sem riscar e põe a atual por último.
         var velho = artigos.filter(function (a) { return a.id === id; })[0];
         if (velho) {
@@ -224,7 +254,7 @@ var LeiSecaLer = (function () {
           velho.partes.forEach(function (p) { delete porId[p.id]; });
           cont.repetidos = (cont.repetidos || 0) + 1;
         }
-        art = { id: id, num: num + (suf ? '-' + suf : ''), rotulo: 'Art. ' + num + (m[2] && /[º°o]/.test(m[2]) ? 'º' : '') + (suf ? '-' + suf : ''), rubrica: rubrica, divisao: divisoes.length ? divisoes.length - 1 : null, partes: [] };
+        art = { id: id, bloco: bloco === 'adct' ? 'ADCT' : bloco ? 'Anexo' : '', num: num + (suf ? '-' + suf : ''), rotulo: 'Art. ' + num + (m[2] && /[º°o]/.test(m[2]) ? 'º' : '') + (suf ? '-' + suf : ''), rubrica: rubrica, divisao: divisoes.length ? divisoes.length - 1 : null, partes: [] };
         rubrica = null; divPendente = null; ultimoPar = null; ultimoInc = null;
         artigos.push(art);
         novaParte('caput', art.rotulo, m[4] || '', id, null);
@@ -260,9 +290,11 @@ var LeiSecaLer = (function () {
     artigos.forEach(function (a) {
       a.partes.forEach(function (p) { p.texto = tirarCitacoes(p.texto, cont); });
       var antes = a.partes.length;
-      a.partes = a.partes.filter(function (p) { return !ehVazio(p.texto) || (p.tipo === 'caput' && a.partes.some(function (q) { return q.pai && !ehVazio(q.texto); })); });
+      a.partes = a.partes.filter(function (p) { return !ehVazio(p.texto.replace(/[\s;,.]+(e|ou)\s*$/i, '')) || (p.tipo === 'caput' && a.partes.some(function (q) { return q.pai && !ehVazio(q.texto); })); });
       cont.descartados += antes - a.partes.length;
     });
+    // Artigos que só alteram outras leis ("passa a vigorar com as seguintes alterações") não interessam ao estudo.
+    artigos = artigos.filter(function (a) { return !/passa(m)? a vigorar com (as seguintes altera|a seguinte reda)/i.test(a.partes[0] ? a.partes[0].texto : ''); });
     var total = artigos.length;
     artigos = artigos.filter(function (a) { return a.partes.length && !(a.partes.length === 1 && ehVazio(a.partes[0].texto)); });
     cont.descartados += total - artigos.length;
@@ -348,5 +380,42 @@ var LeiSecaLer = (function () {
     return achados.sort(function (a, b) { return a.ini - b.ini; });
   }
 
-  return { lerArquivo: lerArquivo, montar: montar, remissoes: remissoes, limparEspacos: limparEspacos, semAcento: semAcento, tirarCitacoes: tirarCitacoes };
+  // ---------- Questões Certo/Errado (arquivo .md) ----------
+  // Cada questão começa em "### ID" e traz **Banca:**, **Questão:** [nº](link do TEC), **Enunciado:**, **Gabarito:**,
+  // **Dispositivo:** Art. 5º, XI, **Justificativa:** e, às vezes, **⚠ Alerta:**.
+  // Dispositivo escrito → id da parte da lei ("Art. 11, II, b" → "art-11-i2-ab").
+  function idDispositivo(d) {
+    var ps = String(d || '').trim().split(/\s*,\s*/), m = ps[0].match(/^Arts?\.?\s*(\d+(?:\.\d+)*)\s*[º°o]?\s*(?:-\s*([A-Z]{1,2})\b)?/i);
+    if (!m) return null;
+    var id = 'art-' + (/ADCT/i.test(d) ? 'adct-' : '') + chaveNum(m[1], m[2] || '');
+    ps.slice(1).forEach(function (x) {
+      var k;
+      if (/^par[áa]grafo\s+[úu]nico/i.test(x)) id += '-pu';
+      else if ((k = x.match(/^§\s*(\d+)\s*[º°o]?(?:-([A-Z]{1,2}))?/))) id += '-p' + chaveNum(k[1], k[2] || '');
+      else if ((k = x.match(/^(?:inciso\s+)?([IVXLCDM]+)(?:-([A-Z]{1,2}))?$/))) id += '-i' + romanoParaNum(k[1]) + (k[2] || '').toLowerCase();
+      else if ((k = x.match(/^(?:al[íi]nea\s+)?["“']?([a-z]{1,2})["”']?\)?$/))) id += '-a' + k[1];
+    });
+    return id;
+  }
+  function lerQuestoes(texto) {
+    var md = String(texto || '').replace(/\r/g, ''), avisos = [], vistos = {};
+    var questoes = md.split(/^### +/m).slice(1).map(function (b) {
+      function campo(nome) { var m = b.match(new RegExp('\\*\\*(?:⚠\\s*)?' + nome + ':\\*\\*[ \\t]*([\\s\\S]*?)(?=\\n\\s*\\n|\\n- \\*\\*|\\n#|$)')); return m ? m[1].replace(/\s*\n\s*/g, ' ').trim() : ''; }
+      var q = campo('Questão').match(/\[(\d+)\]\((https?:[^)\s]+)\)/) || [], g = campo('Gabarito').toUpperCase();
+      return { id: b.split('\n')[0].trim(), banca: campo('Banca'), tec: q[1] || '', link: q[2] || '', e: campo('Enunciado'), g: /^C/.test(g) ? 'C' : /^E/.test(g) ? 'E' : '', d: campo('Dispositivo').split(/\s*;\s*/)[0], j: campo('Justificativa'), al: campo('Alerta') };
+    }).filter(function (q) {
+      if (!q.id || !q.e || !q.g) { avisos.push((q.id || 'Questão sem código') + ': falta o ' + (!q.e ? 'enunciado' : 'gabarito')); return false; }
+      if (vistos[q.id]) { avisos.push(q.id + ': código repetido no arquivo'); return false; }
+      return (vistos[q.id] = true);
+    });
+    return { questoes: questoes, avisos: avisos };
+  }
+  // Parte da lei de uma questão: o dispositivo exato; sem ele, o mais próximo acima (no limite, o artigo).
+  function parteDaQuestao(q, partes) {
+    var id = idDispositivo(q.d);
+    while (id && !partes[id]) { var c = id.replace(/-[^-]+$/, ''); id = c !== id && /^art-(adct-)?\d/.test(c) ? c : null; }
+    return id;
+  }
+
+  return { lerQuestoes: lerQuestoes, idDispositivo: idDispositivo, parteDaQuestao: parteDaQuestao, lerArquivo: lerArquivo, montar: montar, remissoes: remissoes, limparEspacos: limparEspacos, semAcento: semAcento, tirarCitacoes: tirarCitacoes };
 })();

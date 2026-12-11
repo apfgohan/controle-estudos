@@ -5,9 +5,10 @@ var Backup = (function () {
   // O arquivo leva também os resumos (guardados à parte), no campo "resumos".
   // Texto completo do backup (também usado na cópia diária do Google Drive).
   function gerarTexto() {
-    return Promise.all([ResumosDados.exportarTodos(), window.PdfsDados ? PdfsDados.exportarGrifos() : Promise.resolve([])]).then(function (r) {
+    return Promise.all([ResumosDados.exportarTodos(), window.PdfsDados ? PdfsDados.exportarGrifos() : Promise.resolve([]), window.LeiSecaDados ? LeiSecaDados.exportarTodos() : Promise.resolve([])]).then(function (r) {
       var dados = JSON.parse(Dados.exportar());
       dados.resumos = r[0];
+      dados.leis = r[2]; // aba Lei Seca: leis, questões, respostas e destaques
       dados.grifos = r[1]; // grifos e anotações dos PDFs (os PDFs não vão no arquivo; ficam no Google Drive)
       return JSON.stringify(dados, null, 2);
     });
@@ -36,10 +37,11 @@ var Backup = (function () {
           var dados = JSON.parse(texto);
           var resumos = dados && Array.isArray(dados.resumos) ? dados.resumos : null;
           var grifos = dados && Array.isArray(dados.grifos) ? dados.grifos : null;
-          if (dados) { delete dados.resumos; delete dados.grifos; } // resumos e grifos não entram nos dados principais
+          var leis = dados && Array.isArray(dados.leis) ? dados.leis : null;
+          if (dados) { delete dados.resumos; delete dados.grifos; delete dados.leis; } // resumos e grifos não entram nos dados principais
           Dados.importar(JSON.stringify(dados));
           // Backup antigo, sem o campo "resumos", mantém os resumos atuais.
-          Promise.all([resumos ? ResumosDados.importarTodos(resumos) : Promise.resolve(), grifos && window.PdfsDados ? PdfsDados.importarGrifos(grifos) : Promise.resolve()]).then(function () {
+          Promise.all([resumos ? ResumosDados.importarTodos(resumos) : Promise.resolve(), grifos && window.PdfsDados ? PdfsDados.importarGrifos(grifos) : Promise.resolve(), leis && window.LeiSecaDados ? LeiSecaDados.importarTodos(leis) : Promise.resolve()]).then(function () {
             UI.aviso(resumos ? 'Backup importado, com ' + resumos.length + (resumos.length === 1 ? ' resumo' : ' resumos') : 'Backup importado');
             App.atualizar();
           }).catch(function (e) { alert('Os dados foram importados, mas os resumos não: ' + e.message); });

@@ -1421,6 +1421,8 @@ var Dados = (function () {
       aulaIds: teoria ? (campos.aulaIds || []).slice() : [],
       // Leitura do resumo da matéria (etapa do Modo Revisão).
       resumo: teoria && !!campos.resumo,
+      // Leitura na aba Lei Seca: o nome da lei (só tempo; as respostas ficam na própria aba).
+      lei: teoria && campos.lei ? String(campos.lei) : '',
       // Páginas lidas de cada aula (PDF) nesta sessão: { aulaId: n }.
       paginas: teoria ? (function () {
         var p = {}, o = campos.paginas || {};

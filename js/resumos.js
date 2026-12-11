@@ -1519,5 +1519,6 @@ var Resumos = (function () {
     }
   }
 
-  return { render: render, htmlLimpo: htmlLimpo, salvarAgora: function () { if (atual) atual.salvarJa(); } };
+  return { render: render, htmlLimpo: htmlLimpo, reduzirImagem: reduzirImagem, lerImagem: function (f) { return lerArquivo(f).then(reduzirImagem); }, ICONES: ICONES, svg: svg, CORES_TEXTO: CORES_TEXTO, // (também usados nos comentários da Lei Seca)
+    salvarAgora: function () { if (atual) atual.salvarJa(); } };
 })();
