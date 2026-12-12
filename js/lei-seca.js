@@ -609,22 +609,93 @@ var LeiSeca = (function () {
     LeiSecaDados.salvar(v.prog);
   }
   function corHex(nome) { var c = CORES.filter(function (x) { return x[0] === nome; })[0]; return (c || CORES[0])[1]; }
+  // Texto do dispositivo em pedaços: os destaques e as citações a outros trechos da lei (sublinhadas, com balão).
   function pintar(tx) {
-    var id = tx.getAttribute('data-tx'), t = v.partes[id].texto, pos = 0, grifo = null;
+    var id = tx.getAttribute('data-tx'), t = v.partes[id].texto, ss = trechos(id), rs = remissoes(id), cortes = [0, t.length], grifo = null;
+    ss.forEach(function (s) { cortes.push(s.i, Math.min(s.f, t.length)); });
+    rs.forEach(function (r) { cortes.push(r.ini, r.fim); });
+    cortes = cortes.filter(function (c, k) { return c <= t.length && cortes.indexOf(c) === k; }).sort(function (a, b) { return a - b; });
     tx.textContent = '';
-    trechos(id).forEach(function (s) {
-      var fim = Math.min(s.f, t.length), classes = [s.b ? 'ls-b' : '', s.c ? 'ls-c' + s.c : '', s.m ? 'ls-m' : ''].filter(Boolean).join(' ');
-      if (s.i > pos) { tx.appendChild(document.createTextNode(t.slice(pos, s.i))); grifo = null; }
-      var no = classes ? el('span', { class: classes, text: t.slice(s.i, fim) }) : document.createTextNode(t.slice(s.i, fim));
+    for (var k = 0; k < cortes.length - 1; k++) {
+      var a = cortes[k], b = cortes[k + 1];
+      var s = ss.filter(function (x) { return x.i <= a && x.f > a; })[0] || {}, r = rs.filter(function (x) { return x.ini <= a && x.fim > a; })[0];
+      var classes = [s.b ? 'ls-b' : '', s.c ? 'ls-c' + s.c : '', s.m ? 'ls-m' : '', r ? 'ls-rem' : ''].filter(Boolean).join(' ');
+      var no = classes ? el('span', { class: classes, text: t.slice(a, b) }) : document.createTextNode(t.slice(a, b));
+      if (r) no.setAttribute('data-rem', String(rs.indexOf(r)));
       if (s.g) { // trechos vizinhos da mesma cor formam uma faixa só
-        if (!grifo || grifo.g !== s.g || grifo.n !== s.n) { grifo = { g: s.g, n: s.n, no: el('span', { class: 'ls-g', style: { background: corHex(s.g) }, title: s.n || null, 'data-nota': s.n || null, 'data-de': String(s.i) }) }; tx.appendChild(grifo.no); }
-        grifo.no.appendChild(no); grifo.no.setAttribute('data-ate', fim);
+        if (!grifo || grifo.g !== s.g || grifo.n !== s.n) { grifo = { g: s.g, n: s.n, no: el('span', { class: 'ls-g', style: { background: corHex(s.g) }, title: s.n || null, 'data-nota': s.n || null, 'data-de': String(a) }) }; tx.appendChild(grifo.no); }
+        grifo.no.appendChild(no); grifo.no.setAttribute('data-ate', b);
       } else { grifo = null; tx.appendChild(no); }
-      pos = fim;
-    });
-    tx.appendChild(document.createTextNode(t.slice(pos)));
+    }
     return tx;
   }
+
+  // ---------- Citações a outros trechos da mesma lei ----------
+  function remissoes(id) {
+    v.rems = v.rems || {};
+    if (v.rems[id]) return v.rems[id];
+    var p = v.partes[id], a = v.artDaParte[id], par = null, x = p;
+    while (x && x.pai) { if (x.tipo === 'par') { par = x.id; break; } x = v.partes[x.pai]; }
+    if (!par && p.tipo === 'par') par = p.id;
+    return (v.rems[id] = LeiSecaLer.remissoes(p.texto, { art: a.id, par: par, parte: id }, function (alvo) { return !!v.partes[alvo]; }));
+  }
+  // "Art. 4º, § 1º, II" a partir do id.
+  function nomeCompleto(id) {
+    var r = [], x = v.partes[id];
+    while (x && x.tipo !== 'caput') { r.unshift(x.rotulo.replace(/\s*–$/, '')); x = v.partes[x.pai]; }
+    return [v.artDaParte[id].rotulo].concat(r).join(', ');
+  }
+  function linhaCitada(p, fraca) {
+    return el('div', { class: 'ls-cit-linha ls-cit-' + p.tipo + (fraca ? ' fraca' : '') }, [el('b', { text: p.tipo === 'caput' ? '' : p.rotulo.replace(/\s*–$/, '') + ' ' }), p.texto]);
+  }
+  var balaoRem = null, esperaRem = null;
+  function fecharRem() { clearTimeout(esperaRem); if (balaoRem) { balaoRem.remove(); balaoRem = null; } }
+  function abrirRem(n) {
+    var tx = n.closest('.ls-tx'), r = tx && remissoes(tx.getAttribute('data-tx'))[Number(n.getAttribute('data-rem'))];
+    if (!r) return;
+    fecharRem();
+    var corpo = [];
+    r.alvos.slice(0, 8).forEach(function (alvo) {
+      var p = v.partes[alvo], a = v.artDaParte[alvo], itens = [];
+      if (p.tipo === 'caput') { // o artigo inteiro (os mais longos, só o começo)
+        a.partes.slice(0, 12).forEach(function (q) { itens.push(linhaCitada(q)); });
+        if (a.partes.length > 12) itens.push(el('div', { class: 'ls-cit-mais', text: '… e mais ' + (a.partes.length - 12) + ' dispositivos' }));
+      } else {
+        var pai = v.partes[p.pai];
+        if (pai && /:\s*$/.test(pai.texto)) itens.push(linhaCitada(pai, true)); // a frase que introduz o inciso
+        itens.push(linhaCitada(p));
+      }
+      corpo.push(el('div', { class: 'ls-cit' }, [
+        el('div', { class: 'ls-cit-topo' }, [el('strong', { text: nomeCompleto(alvo) }), el('button', { type: 'button', class: 'ls-cit-ir', text: 'Ir para o trecho', onclick: function () { fecharRem(); irParaTrecho(alvo); } })]),
+        el('div', null, itens)
+      ]));
+    });
+    if (r.alvos.length > 8) corpo.push(el('div', { class: 'ls-cit-mais', text: '… e mais ' + (r.alvos.length - 8) }));
+    balaoRem = el('div', { class: 'ls-rem-balao', role: 'tooltip', onmouseenter: function () { clearTimeout(esperaRem); }, onmouseleave: function () { esperaRem = setTimeout(fecharRem, 250); } }, corpo);
+    document.body.appendChild(balaoRem);
+    var rc = n.getBoundingClientRect(), w = balaoRem.offsetWidth, h = balaoRem.offsetHeight;
+    balaoRem.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, rc.left + rc.width / 2 - w / 2)) + 'px';
+    balaoRem.style.top = (rc.bottom + 8 + h > window.innerHeight && rc.top - 8 - h > 60 ? rc.top - 8 - h : rc.bottom + 8) + 'px';
+  }
+  // Na tela, rola até o trecho e marca; fora da parte aberta, abre a lei inteira nele.
+  function irParaTrecho(id) {
+    var n = v.folha.querySelector('[data-parte="' + id + '"]');
+    if (!n) { location.hash = '#/lei-seca/' + v.id + '/' + v.artDaParte[id].id; return; }
+    v.folha.querySelectorAll('.ls-foco').forEach(function (x) { x.classList.remove('ls-foco'); });
+    n.classList.add('ls-foco'); n.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  document.addEventListener('mouseover', function (e) {
+    if (!aberta() || toque || !e.target.closest) return;
+    var n = e.target.closest('.ls-rem');
+    if (n && v.folha.contains(n)) { clearTimeout(esperaRem); esperaRem = setTimeout(function () { if (n.isConnected) abrirRem(n); }, 300); }
+  });
+  document.addEventListener('mouseout', function (e) {
+    if (!e.target.closest || !e.target.closest('.ls-rem')) return;
+    clearTimeout(esperaRem);
+    if (balaoRem) esperaRem = setTimeout(fecharRem, 250);
+  });
+  window.addEventListener('scroll', function () { if (balaoRem && !balaoRem.matches(':hover')) fecharRem(); }, { passive: true });
+  window.addEventListener('hashchange', fecharRem);
   // Trechos da lei dentro da seleção (que pode atravessar vários dispositivos).
   function selecao() {
     var s = window.getSelection(), r = [];
@@ -732,6 +803,9 @@ var LeiSeca = (function () {
   document.addEventListener('mousedown', function (e) { if (flutuante && !flutuante.contains(e.target)) fecharFlutuante(); });
   document.addEventListener('click', function (e) {
     if (!aberta() || !e.target.closest) return;
+    var rem = e.target.closest('.ls-rem');
+    if (rem && v.folha.contains(rem) && window.getSelection().isCollapsed && (toque || !e.target.closest('.ls-g'))) { abrirRem(rem); return; }
+    if (balaoRem && !balaoRem.contains(e.target)) fecharRem();
     var g = e.target.closest('.ls-g');
     if (g && v.folha.contains(g) && window.getSelection().isCollapsed) abrirBalao(g, e.clientX, e.clientY);
   });

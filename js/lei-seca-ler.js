@@ -326,7 +326,7 @@ var LeiSecaLer = (function () {
     var ROM = '([IVXLCDM]{1,7}(?:-[A-Z])?)';
     var re;
     // alíneas "a" e "b" do inciso I (do caput / deste artigo / do § 1º / do art. N)
-    re = new RegExp('\\bal[íi]neas?\\s+[“"\']?([a-z])[”"\']?(?:\\s*(?:,|e|a)\\s*[“"\']?([a-z])[”"\']?)*\\s+do\\s+inciso\\s+' + ROM + '(?:\\s+(?:do\\s+caput|deste\\s+artigo|do\\s+§\\s*' + NUM + '|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
+    re = new RegExp('\\bal[íi]neas?\\s+[“"\']?([a-z])[”"\']?(?:\\s*(?:,|e|a)\\s*[“"\']?([a-z])[”"\']?)*\\s+do\\s+inciso\\s+' + ROM + '(?:\\s+(?:do\\s+caput(?:\\s+do\\s+art\\.?\\s*' + NUM + ')?|deste\\s+artigo|do\\s+§\\s*' + NUM + '|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
     var ma0;
     while ((ma0 = re.exec(texto))) {
       var tA = ma0[0], restoA = texto.slice(ma0.index + tA.length, ma0.index + tA.length + 40);
@@ -341,7 +341,7 @@ var LeiSecaLer = (function () {
       add(ma0.index, ma0.index + tA.length, letras.map(function (l) { return baseA + '-i' + incA + '-a' + l; }));
     }
     // incisos I a V do caput / do § 1º / deste artigo / do art. N
-    re = new RegExp('\\bincisos?\\s+' + ROM + '(?:\\s*(?:,|e|a|ao)\\s*' + ROM + ')*(?:\\s+(?:do\\s+caput|deste\\s+artigo|do\\s+§\\s*' + NUM + '|do\\s+par[áa]grafo\\s+[úu]nico|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
+    re = new RegExp('\\bincisos?\\s+' + ROM + '(?:\\s*(?:,|e|a|ao)\\s*' + ROM + ')*(?:\\s+(?:do\\s+caput(?:\\s+do\\s+art\\.?\\s*' + NUM + ')?|deste\\s+artigo|do\\s+§\\s*' + NUM + '|do\\s+par[áa]grafo\\s+[úu]nico|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
     var m;
     while ((m = re.exec(texto))) {
       var trecho = m[0], resto = texto.slice(m.index + trecho.length, m.index + trecho.length + 40);
@@ -359,10 +359,13 @@ var LeiSecaLer = (function () {
       add(m.index, m.index + trecho.length, nums.map(function (n) { return base + '-i' + n; }));
     }
     // § 2º deste artigo / do art. N ; parágrafo único (do art. N)
-    re = new RegExp('(?:§§?\\s*' + NUM + '(?:\\s*(?:,|e|a)\\s*' + NUM + ')?|par[áa]grafo\\s+[úu]nico)(?:\\s+(?:deste\\s+artigo|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
+    re = new RegExp('(?:§§\\s*' + NUM + '(?:\\s*(?:,|e|a)\\s*' + NUM + ')*|§\\s*' + NUM + '|par[áa]grafo\\s+[úu]nico)(?:\\s+(?:deste\\s+artigo|do\\s+art\\.?\\s*' + NUM + '))?', 'gi');
     while ((m = re.exec(texto))) {
       var tr = m[0], depois = texto.slice(m.index + tr.length, m.index + tr.length + 40);
       if (EXTERNA.test(depois)) continue;
+      // "art. 39, § 4º": fica para a busca de artigos, logo abaixo.
+      // (e em listas como "arts. 37, X e XI, 39, § 4º": o parágrafo é de outro artigo da lista; melhor não ligar)
+      if (/\d\s*[º°o]?(?:\s*-\s*[A-Z]{1,2})?\s*,\s*$/.test(texto.slice(Math.max(0, m.index - 12), m.index))) continue;
       var ba = ctx.art, mart = tr.match(/do\s+art\.?\s*(\d+(?:\.\d+)*\s*[º°o]?(?:\s*-\s*[A-Z]{1,2})?)/i);
       if (mart) ba = idArt(mart[1]);
       var alvos = /par[áa]grafo\s+[úu]nico/i.test(tr) ? [ba + '-pu'] : (tr.replace(/do\s+art.*$/i, '').match(/\d+/g) || []).map(function (n) { return ba + '-p' + n; });
@@ -380,7 +383,16 @@ var LeiSecaLer = (function () {
         if (n1 > n0 && n1 - n0 < 15) { ns = []; for (var z = n0; z <= n1; z++) ns.push('art-' + z); }
       }
       ns = ns.filter(function (x) { return x !== ctx.art; });
-      add(m.index, m.index + tx.length, ns);
+      // "art. 93, VIII" e "art. 39, § 4º, I": o inciso ou parágrafo daquele artigo.
+      var fimA = m.index + tx.length;
+      if (ns.length === 1) {
+        var resto2 = texto.slice(fimA), mm = resto2.match(/^\s*,\s*(?:§\s*(\d+)\s*[º°o]?(?:\s*,\s*([IVXLCDM]{1,7})(?=[\s,;.)]))?|([IVXLCDM]{1,7}(?:-[A-Z])?)(?=[\s,;.)]))/);
+        if (mm) {
+          var al = mm[1] ? ns[0] + '-p' + mm[1] + (mm[2] ? '-i' + romanoParaNum(mm[2]) : '') : ns[0] + '-i' + romanoParaNum(mm[3].split('-')[0]) + (mm[3].indexOf('-') > 0 ? mm[3].split('-')[1].toLowerCase() : '');
+          if (existe(al)) { ns = [al]; fimA += mm[0].length; }
+        }
+      }
+      add(m.index, fimA, ns);
     }
     return achados.sort(function (a, b) { return a.ini - b.ini; });
   }
