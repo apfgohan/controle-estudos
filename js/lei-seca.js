@@ -38,6 +38,9 @@ var LeiSeca = (function () {
   // Dispositivo da questão: o que você escolheu ao mover a questão ou, sem isso, o do arquivo.
   function movida(q, prog) { var m = (((prog || v.prog).m) || {})[q.id]; return m && m.d ? m.d : ''; }
   function dispositivo(q, prog) { return movida(q, prog) || q.d; }
+  // Questões excluídas por você (m[id].x): somem da lei, mas ficam no andamento para poder restaurar.
+  function excluida(q, prog) { var m = (((prog || v.prog).m) || {})[q.id]; return !!(m && m.x); }
+  function ativas(rec, prog) { return (rec.qs || []).filter(function (q) { return !excluida(q, prog || { m: {} }); }); }
   function parteDe(q, partes, prog) { var d = movida(q, prog); return LeiSecaLer.parteDaQuestao(d ? { d: d } : q, partes); }
 
   // ---------- Entrada da aba: as leis ----------
@@ -76,20 +79,20 @@ var LeiSeca = (function () {
   function questoesPorArtigo(rec, prog) {
     var ps = {}, art = {}, r = {};
     rec.artigos.forEach(function (a) { r[a.id] = []; a.partes.forEach(function (p) { ps[p.id] = true; art[p.id] = a.id; }); });
-    rec.qs.forEach(function (q) { var p = parteDe(q, ps, prog || { m: {} }); if (p) r[art[p]].push(q); });
+    ativas(rec, prog).forEach(function (q) { var p = parteDe(q, ps, prog || { m: {} }); if (p) r[art[p]].push(q); });
     return r;
   }
   // O que dá para estudar numa lei: as partes dela ou, sem partes, a lei inteira: [{ parte, arts, qs }].
   function trechosDaLei(l) {
     if (!l.rec) return [{ parte: null, arts: null, qs: [] }]; // só na nuvem por enquanto
-    if (!(l.rec.partes || []).length) return [{ parte: null, arts: l.rec.artigos, qs: l.rec.qs }];
+    if (!(l.rec.partes || []).length) return [{ parte: null, arts: l.rec.artigos, qs: ativas(l.rec, l.prog) }];
     var porArt = questoesPorArtigo(l.rec, l.prog);
     return l.rec.partes.map(function (p) {
       var arts = LeiSecaPartes.artigos(l.rec, p);
       return { parte: p, arts: arts, qs: arts.reduce(function (r, a) { return r.concat(porArt[a.id]); }, []) };
     });
   }
-  function contarLei(l) { return l.rec ? contar(l.rec.qs, l.prog || { r: {} }) : { feitas: 0, certas: 0, erradas: 0, pct: null }; }
+  function contarLei(l) { return l.rec ? contar(ativas(l.rec, l.prog), l.prog || { r: {} }) : { feitas: 0, certas: 0, erradas: 0, pct: null }; }
   function somar(leis) {
     var t = { feitas: 0, certas: 0, total: 0 };
     leis.forEach(function (l) { var c = contarLei(l); t.feitas += c.feitas; t.certas += c.certas; t.total += l.questoes; });
@@ -276,11 +279,11 @@ var LeiSeca = (function () {
   // ---------- A lei aberta ----------
   function preparar(id, lei, prog, com) {
     lei.partes = lei.partes || [];
-    var x = { id: id, lei: lei, prog: prog, com: com || {}, caixasCom: {}, partes: {}, artDaParte: {}, qsArt: {}, porParte: {}, soltas: [], abertos: {}, ordem: 'lei', ferr: '', cor: CORES[0][0] };
+    var x = { id: id, lei: lei, prog: prog, com: com || {}, caixasCom: {}, partes: {}, artDaParte: {}, qsArt: {}, porParte: {}, soltas: [], abertos: {}, ordem: 'lei', ferr: {}, cor: CORES[0][0] };
     try { var c = localStorage.getItem(CHAVE_COR); if (CORES.some(function (k) { return k[0] === c; })) x.cor = c; } catch (e) { /* preferência */ }
     lei.artigos.forEach(function (a) { x.qsArt[a.id] = []; a.partes.forEach(function (p) { x.partes[p.id] = p; x.artDaParte[p.id] = a; }); });
-    x.alvo = {};
-    lei.qs.forEach(function (q) {
+    x.alvo = {}; x.qsAtivas = ativas(lei, prog);
+    x.qsAtivas.forEach(function (q) {
       var p = parteDe(q, x.partes, prog);
       if (!p) { x.soltas.push(q); return; }
       x.alvo[q.id] = p;
@@ -294,7 +297,7 @@ var LeiSeca = (function () {
     var lei = x.lei, parte = lei.partes.filter(function (p) { return p.id === parteId; })[0] || null;
     x.parteId = parte ? parte.id : ''; x.parte = parte; x.foiPara = null; x.nivel = {};
     x.arts = parte ? LeiSecaPartes.artigos(lei, parte) : lei.artigos;
-    x.qs = parte ? x.arts.reduce(function (r, a) { return r.concat(x.qsArt[a.id]); }, []) : lei.qs;
+    x.qs = parte ? x.arts.reduce(function (r, a) { return r.concat(x.qsArt[a.id]); }, []) : x.qsAtivas;
     // Quem soma a primeira metade das questões tem 3 estrelas; até 80%, 2; o restante, 1. Empatados ficam juntos.
     x.rank = x.arts.filter(function (a) { return x.qsArt[a.id].length; }).sort(function (a, b) { return x.qsArt[b.id].length - x.qsArt[a.id].length; });
     x.total = x.qs.length - (parte ? 0 : x.soltas.length);
@@ -390,6 +393,8 @@ var LeiSeca = (function () {
     [[UI.fmtNum(v.arts.length), v.arts.length === 1 ? 'artigo' : 'artigos'], [UI.fmtNum(c.feitas) + '/' + UI.fmtNum(v.qs.length), 'questões feitas'], [c.pct == null ? '—' : c.pct + '%', 'de acerto']].forEach(function (x) {
       v.nums.appendChild(el('div', null, [el('strong', { text: x[0] }), x[1]]));
     });
+    var ex = excluidas().length;
+    if (ex) v.nums.appendChild(el('button', { type: 'button', class: 'ls-excl-link', title: 'Ver e restaurar as questões excluídas', text: ex + (ex === 1 ? ' excluída' : ' excluídas'), onclick: restaurarQuestoes }));
   }
 
   function estrelas(n) {
@@ -510,6 +515,7 @@ var LeiSeca = (function () {
           movida(q) ? el('span', { class: 'ls-q-movida', title: 'No arquivo: ' + (q.d || 'sem dispositivo'), text: 'movida por você' }) : null,
           el('span', { class: 'ls-q-acoes' }, [
             mini('Mover', function () { mover(q); }),
+            mini('Excluir', function () { excluir(q); }),
             r ? mini('↺ Refazer', function () { limparRespostas([q]); n.replaceWith(item(q, i)); cabeca(); }) : null,
             q.link ? el('a', { class: 'ls-mini tec', href: q.link, target: '_blank', rel: 'noopener', text: 'Abrir no TEC ↗' }) : null
           ])
@@ -528,6 +534,46 @@ var LeiSeca = (function () {
     itens();
     return el('div', { class: 'ls-caixa' }, [topo, corpo, el('div', { class: 'ls-q-pe' }, mini('Fechar as questões', fechar))]);
   }
+  // Grava a escolha sobre a questão no andamento (m) e remonta a lei na tela, mantendo o que estava aberto.
+  function mudarQuestao(q, o, texto) {
+    var x = v;
+    x.prog.m = x.prog.m || {};
+    o.t = Date.now();
+    x.prog.m[q.id] = o;
+    LeiSecaDados.salvar(x.prog);
+    var abertos = x.abertos, parteId = x.parteId, caixas = x.caixasCom;
+    v = preparar(x.id, x.lei, x.prog, x.com);
+    v.abertos = abertos; v.caixasCom = caixas; v.ordem = x.ordem; v.ferr = x.ferr; v.cor = x.cor;
+    recortar(v, parteId);
+    v.foiPara = x.foiPara;
+    App.atualizar();
+    if (texto) UI.aviso(texto);
+  }
+  // ---------- Excluir e restaurar questões ----------
+  // A exclusão fica no andamento: vale em todos os aparelhos e continua depois de enviar um .md novo.
+  function excluir(q) {
+    UI.confirmar('Excluir esta questão? Ela some da lei, mas dá para restaurar depois em "excluídas", no topo da página.', function () {
+      var m = (v.prog.m || {})[q.id] || {};
+      mudarQuestao(q, { d: m.d || '', x: 1 }, 'Questão excluída');
+    });
+  }
+  function excluidas() { return (v.lei.qs || []).filter(function (q) { return excluida(q); }); }
+  function restaurarQuestoes() {
+    var lista = el('div', { class: 'ls-excl-lista' }), janela;
+    function montar() {
+      var qs = excluidas();
+      lista.innerHTML = '';
+      if (!qs.length) { if (janela) janela.fechar(); return; }
+      qs.forEach(function (q) {
+        lista.appendChild(el('div', { class: 'ls-excl' }, [
+          el('div', { class: 'ls-excl-txt' }, [el('strong', { text: dispositivo(q) || 'Sem dispositivo' }), ' ', q.e.length > 200 ? q.e.slice(0, 200) + '…' : q.e]),
+          el('button', { type: 'button', class: 'btn btn-secundario btn-pequeno', text: 'Restaurar', onclick: function () { var m = v.prog.m[q.id] || {}; mudarQuestao(q, { d: m.d || '' }, 'Questão restaurada'); montar(); } })
+        ]));
+      });
+    }
+    montar();
+    janela = UI.modal('Questões excluídas', [el('p', { class: 'data-fraca', text: 'Elas não aparecem na lei nem nas contagens. Restaure as que quiser de volta.' }), lista], [{ texto: 'Fechar', classe: 'btn-secundario' }]);
+  }
   // ---------- Mover a questão para outro artigo ----------
   // A escolha fica no andamento (m), não no arquivo: vale em todos os aparelhos e continua depois de enviar um .md novo.
   function mover(q) {
@@ -545,18 +591,7 @@ var LeiSeca = (function () {
       if (x.parte && LeiSecaPartes.artigos(x.lei, x.parte).indexOf(a) < 0) achado.appendChild(el('div', { class: 'ls-mover-aviso', text: 'Esse artigo não está nesta parte: a questão vai sair daqui.' }));
     }
     campo.addEventListener('input', conferir);
-    function gravar(d, texto) {
-      x.prog.m = x.prog.m || {};
-      x.prog.m[q.id] = { d: d, t: Date.now() };
-      LeiSecaDados.salvar(x.prog);
-      var abertos = x.abertos, parteId = x.parteId, caixas = x.caixasCom;
-      v = preparar(x.id, x.lei, x.prog, x.com);
-      v.abertos = abertos; v.caixasCom = caixas; v.ordem = x.ordem; v.ferr = x.ferr; v.cor = x.cor;
-      recortar(v, parteId);
-      v.foiPara = x.foiPara;
-      App.atualizar();
-      UI.aviso(texto);
-    }
+    function gravar(d, texto) { mudarQuestao(q, { d: d }, texto); }
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }, { texto: 'Mover', classe: 'btn-primario', acao: function () {
       conferir();
       if (!alvo) return false;
@@ -713,38 +748,83 @@ var LeiSeca = (function () {
     return r;
   }
   var OPS = { g: ['g'], b: ['b', 1], cv: ['c', 'v'], ca: ['c', 'a'], m: ['m', 1], limpar: [] };
-  function aplicar(op) {
+  // Aplica um ou mais efeitos de uma vez (ops: ['cv', 'b', 'm']...). manter: a seleção continua, para somar outro efeito.
+  function aplicar(ops, manter) {
+    if (typeof ops === 'string') ops = [ops];
     var sel = selecao();
-    if (!sel.length) return false;
-    var campo = OPS[op][0], valor = op === 'g' ? v.cor : OPS[op][1];
-    // Aplicar de novo o mesmo destaque no mesmo trecho tira (o marca-texto só troca a cor; sai pelo balão ou em Limpar).
-    var tirar = op !== 'g' && op !== 'limpar' && sel.every(function (s) { return porLetra(s.id).slice(s.i, s.f).every(function (x) { return x[campo] === valor; }); });
+    if (!sel.length || !ops.length) return false;
+    var limpar = ops.indexOf('limpar') >= 0;
+    // Aplicar de novo os mesmos destaques no mesmo trecho tira (o marca-texto só troca a cor; sai pelo balão ou em Limpar).
+    var marcas = ops.filter(function (op) { return op !== 'g' && op !== 'limpar'; });
+    var tirar = !limpar && marcas.length && sel.every(function (s) { return porLetra(s.id).slice(s.i, s.f).every(function (x) { return marcas.every(function (op) { return x[OPS[op][0]] === OPS[op][1]; }); }); });
     sel.forEach(function (s) {
       var l = porLetra(s.id);
       for (var k = s.i; k < s.f; k++) {
-        if (op === 'limpar') l[k] = {};
-        else if (tirar) delete l[k][campo];
-        else l[k][campo] = valor;
+        if (limpar) { l[k] = {}; continue; }
+        ops.forEach(function (op) {
+          var campo = OPS[op][0];
+          if (op === 'g') l[k].g = v.cor;
+          else if (tirar) delete l[k][campo];
+          else l[k][campo] = OPS[op][1];
+        });
       }
       gravarLetras(s.id, l);
     });
     window.getSelection().removeAllRanges();
+    if (manter) selecionarDeNovo(sel);
     return true;
   }
-  // Com um trecho selecionado, aplica; sem seleção, liga (ou desliga) a ferramenta para ir arrastando.
-  function usar(op) { if (!aplicar(op)) { v.ferr = v.ferr === op ? '' : op; } mostrarFerramenta(); }
+  // Depois de redesenhar o texto, volta a selecionar o mesmo trecho.
+  function selecionarDeNovo(sel) {
+    function ponto(id, pos) {
+      var tx = v.folha.querySelector('[data-tx="' + id + '"]'); if (!tx) return null;
+      var w = document.createTreeWalker(tx, NodeFilter.SHOW_TEXT), n, p = 0, ult = null;
+      while ((n = w.nextNode())) { if (pos <= p + n.length) return [n, pos - p]; p += n.length; ult = n; }
+      return ult ? [ult, ult.length] : null;
+    }
+    var a = ponto(sel[0].id, sel[0].i), b = ponto(sel[sel.length - 1].id, sel[sel.length - 1].f);
+    if (!a || !b) return;
+    var r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]);
+    v.selFeita = sel.map(function (s) { return s.id + ':' + s.i + '-' + s.f; }).join(',');
+    window.getSelection().addRange(r);
+  }
+  // Ferramentas ligadas para ir arrastando (podem ser várias: vermelho + negrito + maiúsculas).
+  function ligadas() { return Object.keys(v.ferr || {}).filter(function (k) { return v.ferr[k]; }); }
+  function aplicarLigadas() {
+    var ops = ligadas(), sel = selecao();
+    if (!ops.length || !sel.length) return;
+    if (v.selFeita && v.selFeita === sel.map(function (s) { return s.id + ':' + s.i + '-' + s.f; }).join(',')) return; // a seleção que o próprio botão refez
+    v.selFeita = '';
+    aplicar(ops);
+  }
+  function ligar(op) {
+    var f = v.ferr && typeof v.ferr === 'object' ? v.ferr : {};
+    if (f[op]) delete f[op];
+    else {
+      if (op === 'limpar') f = {};
+      else delete f.limpar;
+      if (op === 'cv') delete f.ca;
+      if (op === 'ca') delete f.cv;
+      f[op] = 1;
+    }
+    v.ferr = f;
+  }
+  // Com um trecho selecionado, aplica (e o trecho continua selecionado para somar outro efeito);
+  // sem seleção, liga ou desliga a ferramenta: dá para ligar várias e arrastar aplicando todas juntas.
+  function usar(op) { if (!aplicar(op, true)) ligar(op); mostrarFerramenta(); }
   function usarCor(nome) {
     v.cor = nome;
     try { localStorage.setItem(CHAVE_COR, nome); } catch (e) { /* preferência */ }
-    if (!aplicar('g')) v.ferr = 'g';
+    if (!aplicar('g', true)) { ligar('g'); if (!v.ferr.g) v.ferr.g = 1; }
     mostrarFerramenta();
   }
   function mostrarFerramenta() {
     if (!v || !v.bts) return;
-    Object.keys(v.bts).forEach(function (k) { v.bts[k].classList.toggle('ativo', v.ferr === k); v.bts[k].setAttribute('aria-pressed', String(v.ferr === k)); });
+    var ops = ligadas();
+    Object.keys(v.bts).forEach(function (k) { var on = ops.indexOf(k) >= 0; v.bts[k].classList.toggle('ativo', on); v.bts[k].setAttribute('aria-pressed', String(on)); });
     v.bola.style.background = corHex(v.cor);
-    v.dicaBarra.textContent = v.ferr ? 'Arraste sobre a lei para aplicar. Esc desliga.' : 'Selecione um trecho da lei e clique.';
-    v.col.classList.toggle('ls-ferr', !!v.ferr);
+    v.dicaBarra.textContent = ops.length ? 'Arraste sobre a lei para aplicar' + (ops.length > 1 ? ' os ' + ops.length + ' efeitos juntos' : '') + '. Esc desliga.' : 'Selecione um trecho e clique em um ou mais efeitos.';
+    v.col.classList.toggle('ls-ferr', !!ops.length);
   }
   function barraDestaques() {
     v.bts = {};
@@ -794,11 +874,11 @@ var LeiSeca = (function () {
   function aberta() { return !!(v && v.folha && v.folha.isConnected); }
   var toque = false, esperaToque = null;
   document.addEventListener('pointerdown', function (e) { toque = e.pointerType === 'touch'; }, true);
-  document.addEventListener('mouseup', function (e) { if (aberta() && v.ferr && !toque && !(e.target.closest && e.target.closest('.ls-barra, .leitor-flutuante'))) setTimeout(function () { if (aberta() && v.ferr) aplicar(v.ferr); }, 0); });
+  document.addEventListener('mouseup', function (e) { if (aberta() && ligadas().length && !toque && !(e.target.closest && e.target.closest('.ls-barra, .leitor-flutuante'))) setTimeout(function () { if (aberta()) aplicarLigadas(); }, 0); });
   // No celular, a seleção é ajustada pelas alças: aplica quando ela para de mudar.
   document.addEventListener('selectionchange', function () {
-    if (!toque || !aberta() || !v.ferr) return;
-    clearTimeout(esperaToque); esperaToque = setTimeout(function () { if (aberta() && v.ferr) aplicar(v.ferr); }, 900);
+    if (!toque || !aberta() || !ligadas().length) return;
+    clearTimeout(esperaToque); esperaToque = setTimeout(function () { if (aberta()) aplicarLigadas(); }, 900);
   });
   document.addEventListener('mousedown', function (e) { if (flutuante && !flutuante.contains(e.target)) fecharFlutuante(); });
   document.addEventListener('click', function (e) {
@@ -811,9 +891,9 @@ var LeiSeca = (function () {
   });
   document.addEventListener('keydown', function (e) {
     if (!aberta() || document.querySelector('.modal-fundo') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') || e.target.isContentEditable) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') { if (aplicar('b')) e.preventDefault(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') { if (aplicar('b', true)) e.preventDefault(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape') { fecharFlutuante(); v.ferr = ''; mostrarFerramenta(); }
+    if (e.key === 'Escape') { fecharFlutuante(); v.ferr = {}; mostrarFerramenta(); }
     else if (/^[1-5]$/.test(e.key)) { e.preventDefault(); usarCor(CORES[Number(e.key) - 1][0]); }
   });
 
