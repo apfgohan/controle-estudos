@@ -3,7 +3,8 @@
 //             { id, v: 2, nome, ementa, disciplinaId, divisoes, artigos, qs, partes (ver lei-seca-partes.js), criadaEm, atualizadoEm }
 //   {id}_p  = o andamento (muda a cada resposta ou destaque; é pequeno)
 //             { id, v: 2, prog: true, r: { questaoId: { r: 'C'|'E'|'', t, e: vezes que errou } },
-//               d: { parteId: { t, s: [trechos destacados] } }, c: { artigoId: { t } }, atualizadoEm }
+//               d: { parteId: { t, s: [trechos destacados] } }, c: { artigoId: { t } },
+//               m: { questaoId: { d: 'Art. 4º, II' (ou '' = volta ao do arquivo), t } }, atualizadoEm }
 //   {id}_c_{artigoId} = o comentário do artigo (à parte, porque pode ter imagens)
 //             { id, v: 2, com: true, artId, html, atualizadoEm }
 // No aparelho: IndexedDB. Na nuvem: usuarios/{uid}/leis/{id} = { json, atualizadoEm } e leisInfo/{id} = índice leve.
@@ -43,13 +44,13 @@ var LeiSecaDados = (function () {
 
   function nuvemPronta() { return !!(window.Nuvem && Nuvem.podeGravar && Nuvem.podeGravar() && Nuvem.salvarLei); }
   function novoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-  function andamentoVazio(leiId) { return { id: leiId + '_p', v: VERSAO, prog: true, r: {}, d: {}, c: {}, atualizadoEm: 0 }; }
+  function andamentoVazio(leiId) { return { id: leiId + '_p', v: VERSAO, prog: true, r: {}, d: {}, c: {}, m: {}, atualizadoEm: 0 }; }
   function info(rec) { return { v: VERSAO, nome: rec.nome || '', ementa: rec.ementa || '', disciplinaId: rec.disciplinaId || '', artigos: (rec.artigos || []).length, questoes: (rec.qs || []).length, nPartes: (rec.partes || []).length, atualizadoEm: rec.atualizadoEm || 0 }; }
 
   // Junta dois andamentos: em cada questão e em cada dispositivo vale a marca mais recente.
   function juntar(a, b) {
     if (!b) return a;
-    ['r', 'd', 'c'].forEach(function (k) {
+    ['r', 'd', 'c', 'm'].forEach(function (k) {
       a[k] = a[k] || {};
       Object.keys(b[k] || {}).forEach(function (id) { if (!a[k][id] || (b[k][id].t || 0) > (a[k][id].t || 0)) a[k][id] = b[k][id]; });
     });

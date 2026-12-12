@@ -2764,6 +2764,11 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .ls-res-topo button { padding: 0; border: 0; background: none; color: var(--azul-escuro); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ls-res-topo button:hover { text-decoration: underline; }
 .ls-alerta { margin-top: 6px; font-size: 12.5px; color: var(--laranja-texto); }
+.ls-q-movida { padding: 1px 7px; border-radius: 999px; background: var(--azul-claro); color: var(--azul-escuro); font-size: 11.5px; font-weight: 600; }
+.ls-mover-enunciado { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--superficie-2); font-size: 14px; line-height: 1.5; }
+.ls-mover-achado { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--verde-claro); font-size: 14px; line-height: 1.5; }
+.ls-mover-achado.erro { background: var(--superficie-2); color: var(--texto-2); }
+.ls-mover-aviso { color: var(--laranja-texto); font-size: 13px; font-weight: 600; }
 .ls-q-pe { display: flex; justify-content: center; padding: 12px; }
 @media (max-width: 1000px) {
   .ls-grade { grid-template-columns: minmax(0, 1fr); }

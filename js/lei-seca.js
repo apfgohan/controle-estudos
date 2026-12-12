@@ -35,6 +35,11 @@ var LeiSeca = (function () {
     LeiSecaDados.salvar(v.prog);
   }
 
+  // Dispositivo da questão: o que você escolheu ao mover a questão ou, sem isso, o do arquivo.
+  function movida(q, prog) { var m = (((prog || v.prog).m) || {})[q.id]; return m && m.d ? m.d : ''; }
+  function dispositivo(q, prog) { return movida(q, prog) || q.d; }
+  function parteDe(q, partes, prog) { var d = movida(q, prog); return LeiSecaLer.parteDaQuestao(d ? { d: d } : q, partes); }
+
   // ---------- Entrada da aba: as leis ----------
   function render(raiz, partes) {
     if (partes[0] === 'm') return renderMateria(raiz, partes[1]);
@@ -68,17 +73,17 @@ var LeiSeca = (function () {
   function ultimos() { try { return JSON.parse(localStorage.getItem(CHAVE_ULTIMO) || '{}') || {}; } catch (e) { return {}; } }
   var SEM_MATERIA = { id: 'sem', nome: 'Sem matéria', cor: '#8a92a6' };
   // Questões de cada artigo da lei: { artigoId: [questões] }.
-  function questoesPorArtigo(rec) {
+  function questoesPorArtigo(rec, prog) {
     var ps = {}, art = {}, r = {};
     rec.artigos.forEach(function (a) { r[a.id] = []; a.partes.forEach(function (p) { ps[p.id] = true; art[p.id] = a.id; }); });
-    rec.qs.forEach(function (q) { var p = LeiSecaLer.parteDaQuestao(q, ps); if (p) r[art[p]].push(q); });
+    rec.qs.forEach(function (q) { var p = parteDe(q, ps, prog || { m: {} }); if (p) r[art[p]].push(q); });
     return r;
   }
   // O que dá para estudar numa lei: as partes dela ou, sem partes, a lei inteira: [{ parte, arts, qs }].
   function trechosDaLei(l) {
     if (!l.rec) return [{ parte: null, arts: null, qs: [] }]; // só na nuvem por enquanto
     if (!(l.rec.partes || []).length) return [{ parte: null, arts: l.rec.artigos, qs: l.rec.qs }];
-    var porArt = questoesPorArtigo(l.rec);
+    var porArt = questoesPorArtigo(l.rec, l.prog);
     return l.rec.partes.map(function (p) {
       var arts = LeiSecaPartes.artigos(l.rec, p);
       return { parte: p, arts: arts, qs: arts.reduce(function (r, a) { return r.concat(porArt[a.id]); }, []) };
@@ -180,9 +185,10 @@ var LeiSeca = (function () {
     ]);
   }
   function dividir(id) {
-    LeiSecaDados.obter(id).then(function (rec) {
+    Promise.all([LeiSecaDados.obter(id), LeiSecaDados.obter(id + '_p')]).then(function (x) {
+      var rec = x[0];
       if (!rec) return;
-      var porArt = questoesPorArtigo(rec), n = {};
+      var porArt = questoesPorArtigo(rec, x[1]), n = {};
       Object.keys(porArt).forEach(function (k) { n[k] = porArt[k].length; });
       LeiSecaPartes.editar(rec, n, function (partes) {
         rec.partes = partes;
@@ -275,7 +281,7 @@ var LeiSeca = (function () {
     lei.artigos.forEach(function (a) { x.qsArt[a.id] = []; a.partes.forEach(function (p) { x.partes[p.id] = p; x.artDaParte[p.id] = a; }); });
     x.alvo = {};
     lei.qs.forEach(function (q) {
-      var p = LeiSecaLer.parteDaQuestao(q, x.partes);
+      var p = parteDe(q, x.partes, prog);
       if (!p) { x.soltas.push(q); return; }
       x.alvo[q.id] = p;
       x.porParte[p] = (x.porParte[p] || 0) + 1;
@@ -501,7 +507,9 @@ var LeiSeca = (function () {
         el('div', { class: 'ls-q-linha' }, [
           el('strong', { text: 'Questão ' + (i + 1) }), el('span', { text: q.banca }),
           erros && !(r && !ok && erros === 1) ? el('span', { class: 'ls-q-erros', text: 'já errou ' + erros + '×' }) : null,
+          movida(q) ? el('span', { class: 'ls-q-movida', title: 'No arquivo: ' + (q.d || 'sem dispositivo'), text: 'movida por você' }) : null,
           el('span', { class: 'ls-q-acoes' }, [
+            mini('Mover', function () { mover(q); }),
             r ? mini('↺ Refazer', function () { limparRespostas([q]); n.replaceWith(item(q, i)); cabeca(); }) : null,
             q.link ? el('a', { class: 'ls-mini tec', href: q.link, target: '_blank', rel: 'noopener', text: 'Abrir no TEC ↗' }) : null
           ])
@@ -520,12 +528,57 @@ var LeiSeca = (function () {
     itens();
     return el('div', { class: 'ls-caixa' }, [topo, corpo, el('div', { class: 'ls-q-pe' }, mini('Fechar as questões', fechar))]);
   }
-  function mini(texto, f) { return el('button', { type: 'button', class: 'ls-mini', text: texto, onclick: f }); }
+  // ---------- Mover a questão para outro artigo ----------
+  // A escolha fica no andamento (m), não no arquivo: vale em todos os aparelhos e continua depois de enviar um .md novo.
+  function mover(q) {
+    var x = v, atual = dispositivo(q), campo = el('input', { type: 'text', value: atual, placeholder: 'Ex.: Art. 4º, II', maxlength: 60 });
+    var achado = el('div', { class: 'ls-mover-achado' }), alvo = null;
+    function conferir() {
+      var d = campo.value.trim(), id = d && LeiSecaLer.idDispositivo(d);
+      alvo = id ? LeiSecaLer.parteDaQuestao({ d: d }, x.partes) : null;
+      achado.innerHTML = ''; achado.className = 'ls-mover-achado' + (alvo ? '' : ' erro');
+      if (!d) { achado.textContent = 'Escreva o artigo, como no arquivo: "Art. 5º", "Art. 5º, XI", "Art. 7º, § 1º".'; return; }
+      if (!alvo) { achado.textContent = id ? 'Esse artigo não está nesta lei.' : 'Não entendi. Escreva como "Art. 5º, XI".'; return; }
+      var p = x.partes[alvo], a = x.artDaParte[alvo];
+      if (alvo !== id) achado.appendChild(el('div', { class: 'ls-mover-aviso', text: 'Não achei esse inciso ou parágrafo; a questão vai para o ' + (p.tipo === 'caput' ? a.rotulo : a.rotulo + ', ' + p.rotulo.replace(/\s*–$/, '')) + '.' }));
+      achado.appendChild(el('div', null, [el('strong', { text: (p.tipo === 'caput' ? '' : a.rotulo + ', ') + p.rotulo.replace(/\s*–$/, '') + ' ' }), p.texto.length > 220 ? p.texto.slice(0, 220) + '…' : p.texto]));
+      if (x.parte && LeiSecaPartes.artigos(x.lei, x.parte).indexOf(a) < 0) achado.appendChild(el('div', { class: 'ls-mover-aviso', text: 'Esse artigo não está nesta parte: a questão vai sair daqui.' }));
+    }
+    campo.addEventListener('input', conferir);
+    function gravar(d, texto) {
+      x.prog.m = x.prog.m || {};
+      x.prog.m[q.id] = { d: d, t: Date.now() };
+      LeiSecaDados.salvar(x.prog);
+      var abertos = x.abertos, parteId = x.parteId, caixas = x.caixasCom;
+      v = preparar(x.id, x.lei, x.prog, x.com);
+      v.abertos = abertos; v.caixasCom = caixas; v.ordem = x.ordem; v.ferr = x.ferr; v.cor = x.cor;
+      recortar(v, parteId);
+      v.foiPara = x.foiPara;
+      App.atualizar();
+      UI.aviso(texto);
+    }
+    var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }, { texto: 'Mover', classe: 'btn-primario', acao: function () {
+      conferir();
+      if (!alvo) return false;
+      var d = campo.value.trim(), a = x.artDaParte[alvo];
+      if (d === q.d) { if (movida(q)) gravar('', 'A questão voltou ao ' + a.rotulo); return; }
+      if (d === atual) return;
+      gravar(d, 'Questão movida para o ' + a.rotulo);
+    } }];
+    if (movida(q)) botoes.unshift({ texto: 'Voltar ao do arquivo', classe: 'btn-secundario btn-esquerda', acao: function () { gravar('', 'A questão voltou ao ' + (q.d || 'fim da lei')); } });
+    UI.modal('Mover a questão', [
+      el('p', { class: 'ls-mover-enunciado', text: q.e.length > 260 ? q.e.slice(0, 260) + '…' : q.e }),
+      el('div', { class: 'data-fraca', text: 'No arquivo: ' + (q.d || 'sem dispositivo') + (movida(q) ? '. Agora: ' + atual + '.' : '.') }),
+      UI.campo('Artigo certo', campo), achado
+    ], botoes);
+    conferir();
+    campo.select();
+  }  function mini(texto, f) { return el('button', { type: 'button', class: 'ls-mini', text: texto, onclick: f }); }
   // Só quando a questão cobra um inciso ou parágrafo: o caput está logo acima, não precisa repetir.
   function linkDispositivo(q) {
     var p = v.alvo[q.id];
     if (!p || v.partes[p].tipo === 'caput') return null;
-    return el('button', { type: 'button', title: 'Mostrar na lei', text: q.d + ' ↑', onclick: function () {
+    return el('button', { type: 'button', title: 'Mostrar na lei', text: dispositivo(q) + ' ↑', onclick: function () {
       v.folha.querySelectorAll('.ls-foco').forEach(function (n) { n.classList.remove('ls-foco'); });
       var n = v.folha.querySelector('[data-parte="' + p + '"]');
       if (n) { n.classList.add('ls-foco'); n.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
