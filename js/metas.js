@@ -39,6 +39,10 @@ var Metas = (function () {
         if (metas.length > 1) metas.forEach(function (u, k) { lista.push({ modo: 'leitura', it: it, meta: u, k: k, de: metas.length }); });
         else lista.push({ modo: 'leitura', it: it, meta: metas[0] || null });
       });
+      // Terminado o Modo Leitura, a matéria passa sozinha para o Modo Revisão: as vagas seguintes já são de revisão.
+      if (m.plano.blocos && lista.length) {
+        Dados.planoRevisao(d.id).faltam.forEach(function (e) { lista.push({ modo: 'revisao', e: e }); });
+      }
     }
     cache[d.id] = { lista: lista, usados: 0, modo: m.modo, temBlocos: !!m.plano.blocos };
     return cache[d.id];
