@@ -773,16 +773,18 @@ var Dados = (function () {
   }
 
   // Baterias de erros do Modo Leitura. Desde dez/2026 todo par tem a sua bateria de erros, na linha do 2º bloco do par (inclusive o último, que pode
-  // ter um bloco só). A bateria "final" passou a ser o caderno de erros de TODOS os blocos, a última etapa do
-  // Modo Leitura (só com 2 pares ou mais; com um par só ela repetiria a do par).
+  // ter um bloco só). A bateria "final" (a última etapa do Modo Leitura) tem só os erros dos blocos que ainda não tiveram
+  // bateria de erros (dez/2026: antes era o caderno de erros de TODOS os blocos). Só com 2 pares ou mais.
   function gruposDeErros(disciplinaId) {
     if (posEdital(disciplinaId)) return { normais: [], final: null };
     var pares = paresDeBlocos(disciplinaId);
-    var final = pares.length >= 2 && !errosTodosDispensado(disciplinaId) ? { par: 'final', final: true, todos: true, pares: pares, blocos: blocosDe(disciplinaId) } : null;
-    // Com o caderno de todos os blocos, o último par não tem bateria própria (a última linha usa o de todos). Com número
-    // ímpar de blocos, sai também o par logo antes do caderno de todos (ex.: 9 blocos → sem os erros dos Blocos 07 e 08).
+    // A última linha fecha com a bateria final: o último par (com número ímpar de blocos, os 2 últimos pares, ex.: 9 blocos →
+    // erros dos Blocos 07 a 09), que não têm bateria própria. O id 'final' continua o mesmo para os cadernos já cadastrados.
     var N = blocosDe(disciplinaId).length;
-    return { normais: final ? pares.slice(0, N % 2 ? -2 : -1) : pares, final: final };
+    if (pares.length < 2 || errosTodosDispensado(disciplinaId)) return { normais: pares, final: null };
+    var normais = pares.slice(0, N % 2 ? -2 : -1), resto = pares.slice(normais.length);
+    var final = { par: 'final', final: true, pares: resto, blocos: resto.reduce(function (r, p) { return r.concat(p.blocos); }, []) };
+    return { normais: normais, final: final };
   }
 
   // O par (ou a bateria final) a que um caderno de erros pertence.
@@ -929,13 +931,15 @@ var Dados = (function () {
         feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l || semErros, semErros: semErros };
     }
     // Termina na linha do último bloco: as pares do último bloco não entram (voltam no Modo Revisão).
-    // Última linha: teoria e ímpares do último bloco e as erradas de todos os blocos (com 1 ou 2 blocos, as do grupo).
+    // Última linha: teoria e ímpares do último bloco e as erradas dos blocos que ainda não tiveram as suas (dez/2026: antes
+    // eram as erradas de todos os blocos; quem já lançou essa etapa antiga continua com ela, concluída).
     for (var n = 1; n <= N; n++) {
       itens.push({ tipo: 'teoria', passo: n, indice: n, bloco: blocos[n - 1], topicos: progresso[n - 1].topicos, aulas: progresso[n - 1].aulas, concluido: progresso[n - 1].teoriaConcluida });
       itens.push(etapa('impares', n, n));
       if (n === N) {
-        if (N > GRUPO_ERRADAS_PDF) { if (!errosTodosDispensado(disciplinaId)) itens.push(erradas(N, N, true)); }
-        else itens.push(erradas(n, n));
+        var todas = N > GRUPO_ERRADAS_PDF ? erradas(N, N, true) : null;
+        if (todas && lanc[todas.chave]) itens.push(todas);
+        else if (!todas || !errosTodosDispensado(disciplinaId)) itens.push(erradas(n, n));
         continue;
       }
       if (n > 1) itens.push(etapa('pares', n, n - 1));
@@ -1060,8 +1064,7 @@ var Dados = (function () {
       });
       // Erros do par: no fim da linha do 2º bloco do par (ex.: linha 2 = T02, 1ª do B02, 2ª do B01, erros B01 e B02).
       // Fica pronta quando o caderno de erros é todo resolvido. No Pós-Edital não há bateria de erros.
-      // Na última linha, no lugar dos erros do último par, o caderno de erros de todos os blocos (com 1 ou 2 blocos,
-      // o par já é "todos os blocos").
+      // Na última linha, a bateria final: os erros dos blocos que ainda não tiveram bateria de erros.
       if (!grupos.normais.length) continue;
       if (ultima) {
         if (grupos.final) { if (!errosTodosDispensado(disciplinaId)) itens.push(itemErros(grupos.final, passo)); }

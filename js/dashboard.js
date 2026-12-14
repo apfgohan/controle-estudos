@@ -321,8 +321,7 @@ var Dashboard = (function () {
     }
     if (it.tipo === 'anotacoes') return 'Resolver as questões com anotações';
     if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') + ' (PDF)';
-    if (it.tipo === 'erros') return it.par.final ? 'Realizar o caderno de erros de todos os blocos (' + Dados.nomePar(it.par) + ')'
-      : 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
+    if (it.tipo === 'erros') return 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
     return 'Realizar a ' + it.numero + 'ª bateria de questões do ' + it.bloco.nome;
   }
 
@@ -459,7 +458,7 @@ var Dashboard = (function () {
     var ankiAntes = !!(op && op.tipo === 'questoes' && atual.tipo !== 'favoritas');
     if (ankiAntes) op.ankiAntes = true;
     // Erros de todos os blocos (fim do Modo Leitura) e favoritadas: aproveitar as questões para aprimorar o resumo.
-    var todosOsErros = (atual.tipo === 'erros' && atual.par && (atual.par.final || atual.par.blocos.length === plano.blocos)) ||
+    var todosOsErros = (atual.tipo === 'erros' && atual.par && atual.par.blocos.length === plano.blocos) ||
       (atual.tipo === 'pdf' && atual.parte === 'erradas' && atual.blocos.length === plano.blocos);
     var resumoAviso = todosOsErros ? avisoResumo(d, 'Estas são as questões que você errou em todo o Modo Leitura: o melhor material para completar o resumo antes do Modo Revisão.')
       : atual.tipo === 'favoritas' ? avisoResumo(d, 'As dúvidas mostram o que o resumo ainda não explica bem.') : null;
