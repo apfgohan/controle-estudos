@@ -2429,6 +2429,15 @@ var Dados = (function () {
     Object.assign(m, camposMaterial(campos));
     salvar();
   }
+  // Passa a aula para outro bloco (vai para o fim da lista dele). O id não muda: estudos lançados, PDF e grifos continuam com ela.
+  function moverMaterial(deBlocoId, id, paraBlocoId) {
+    var de = bloco(deBlocoId), para = bloco(paraBlocoId), m = de && buscar(de.materiais || [], id);
+    if (!m || !para || de === para) return;
+    de.materiais = de.materiais.filter(function (x) { return x.id !== id; });
+    para.materiais = para.materiais || [];
+    para.materiais.push(m);
+    salvar();
+  }
   function excluirMaterial(blocoId, id) {
     var b = bloco(blocoId); if (!b) return;
     if (window.PdfsDados) PdfsDados.apagarAula(id).catch(function (e) { console.error(e); });
@@ -2588,7 +2597,7 @@ var Dados = (function () {
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
     questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
     topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
-    TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, cursosUsados: cursosUsados,
+    TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, moverMaterial: moverMaterial, cursosUsados: cursosUsados,
     atualizarPerfil: atualizarPerfil, criarPausa: criarPausa, encerrarPausa: encerrarPausa,
     ESFERAS: ESFERAS, BANCAS_EDITAL: BANCAS_EDITAL, concurso: concurso, concursos: concursos, faseAtual: faseAtual, infoFase: infoFase,
     posEdital: posEdital, bancaReferencia: bancaReferencia, nomeBancaEdital: nomeBancaEdital, diasParaProva: diasParaProva,

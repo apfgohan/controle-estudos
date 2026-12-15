@@ -506,6 +506,9 @@ var Teoria = (function () {
     var curso = el('input', { type: 'text', value: m ? m.curso : '', placeholder: 'Ex.: Estratégia', list: idLista });
     var lista = el('datalist', { id: idLista }, Dados.cursosUsados().map(function (c) { return el('option', { value: c }); }));
     var link = el('input', { type: 'text', inputmode: 'url', value: m ? m.link : '', placeholder: 'https://...' });
+    // Aula já cadastrada: dá para passar para outro bloco da matéria (estudos, PDF e grifos vão junto).
+    var outros = m ? Dados.blocosDe(b.disciplinaId) : [];
+    var selBloco = outros.length > 1 ? el('select', null, outros.map(function (x) { return el('option', { value: x.id, text: x.nome + (x.id === b.id ? ' (atual)' : ''), selected: x.id === b.id }); })) : null;
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }];
     if (m) botoes.unshift({ texto: 'Excluir', classe: 'btn-perigo btn-esquerda', acao: function () {
       UI.confirmar('Excluir a aula "' + m.nome + '"?', function () { Dados.excluirMaterial(b.id, m.id); App.atualizar(); });
@@ -514,6 +517,12 @@ var Teoria = (function () {
       if (!nome.value.trim()) { nome.focus(); return false; }
       var campos = { tipo: tipo, nome: nome.value, curso: curso.value, link: link.value, paginas: paginas.value };
       var salva = m ? (Dados.atualizarMaterial(b.id, m.id, campos), m) : Dados.criarMaterial(b.id, campos);
+      if (m && selBloco && selBloco.value !== b.id) {
+        Dados.moverMaterial(b.id, m.id, selBloco.value);
+        var para = Dados.bloco(selBloco.value);
+        delete recolhidos[selBloco.value]; gravarRecolhidos(); // o bloco de destino fica aberto, mostrando a aula
+        UI.aviso('Aula movida para o ' + (para ? para.nome : 'outro bloco'));
+      }
       if (salva && tipo === 'pdf' && novoArquivo) {
         Leitor.enviarPdf(salva, novoArquivo.arquivo).then(function () { App.atualizar(); }).catch(function () { /* aviso já mostrado */ });
       } else if (salva && (removerArquivo || tipo !== 'pdf') && (salva.arquivo || PdfsDados.temPdf(salva.id))) {
@@ -526,6 +535,7 @@ var Teoria = (function () {
       UI.campo('Nome', nome, 'Sem o tipo, que já aparece antes do nome. Ex.: 00 - Atos Administrativos, ou 01 - Bancos de Dados.'),
       campoPaginas,
       campoArquivo,
+      selBloco ? UI.campo('Bloco', selBloco, 'Para mover a aula para outro bloco da matéria. Os estudos lançados, o PDF e os grifos vão junto.') : null,
       UI.campo('Curso', curso), lista,
       UI.campo('Link', link, 'Opcional: abre a aula com um clique.')
     ], botoes);
