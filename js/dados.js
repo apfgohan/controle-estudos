@@ -884,8 +884,9 @@ var Dados = (function () {
   var ATRASO_BATERIA = [0, 1, 3];
 
   // ---------- Modo Leitura com as questões do próprio PDF ----------
-  // No passo n: teoria do bloco n, questões ímpares do bloco n e pares do bloco n-1. Nos passos pares (e no último),
-  // as questões erradas dos 2 blocos (ou só do último, se ele ficar sozinho). Termina na linha do último bloco.
+  // No passo n: teoria do bloco n, questões ímpares do bloco n e pares do bloco n-1. As erradas de cada 2 blocos vêm na
+  // linha seguinte à do par (blocos 1 e 2 → linha 3), depois de feitas todas as questões deles. Na última linha: teoria,
+  // TODAS as questões do último bloco, pares do penúltimo e as erradas que faltam (com número ímpar, dos 3 últimos).
   // O TEC só entra no Modo Revisão.
   var GRUPO_ERRADAS_PDF = 2;
   function questoesPdf(disciplinaId) { var d = disciplina(disciplinaId); return !!(d && d.questoes === 'pdf'); }
@@ -905,15 +906,24 @@ var Dados = (function () {
     });
     return (c.pdf = m);
   }
-  function nomeParte(parte) { return parte === 'impares' ? 'ímpares' : parte === 'pares' ? 'pares' : 'erradas'; }
+  function nomeParte(parte) { return parte === 'impares' ? 'ímpares' : parte === 'pares' ? 'pares' : parte === 'todas' ? 'todas' : 'erradas'; }
   // Nome da etapa pela chave: "Questões ímpares do Bloco 02", "Questões erradas dos Blocos 01 a 04".
   function tituloPdf(chave) {
     var p = String(chave || '').split('|'), bs = (p[1] || '').split(',').map(bloco).filter(Boolean);
     if (!bs.length) return 'Questões do PDF';
     var nome = bs.length === 1 ? 'do ' + bs[0].nome : 'dos ' + nomePar({ blocos: bs });
+    if (p[0] === 'todas') return 'Todas as questões ' + nome;
     return 'Questões ' + nomeParte(p[0]) + ' ' + nome;
   }
+  var pdfRegraAntiga = false; // só durante a verificação de quem já tinha terminado (dispensarAnotacoesAntigas)
   function planoPdf(disciplinaId, semAnotacoes) {
+    // Matéria que terminou o Modo Leitura pela sequência antiga continua com ela (não volta para a Leitura).
+    var dPdf = disciplina(disciplinaId);
+    if (pdfRegraAntiga) return planoPdfCom(disciplinaId, true);
+    if (dPdf && dPdf.pdfRegra === 'antiga') { var antigo = planoPdfCom(disciplinaId, true); if (antigo.concluido) return antigo; }
+    return planoPdfCom(disciplinaId, false);
+  }
+  function planoPdfCom(disciplinaId, regraAntiga) {
     var blocos = blocosDe(disciplinaId), N = blocos.length, lanc = lancamentosPdf(), itens = [];
     var progresso = blocos.map(function (b) {
       var aulas = aulasDe(b.id);
@@ -935,10 +945,46 @@ var Dados = (function () {
       return { tipo: 'pdf', parte: 'erradas', passo: passo, indice: ate, bloco: bs[bs.length - 1], blocos: bs, chave: chave, qtd: qtd,
         feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l || semErros, semErros: semErros };
     }
-    // Termina na linha do último bloco: as pares do último bloco não entram (voltam no Modo Revisão).
+    // Erradas dos blocos de..ate. Lançadas antes numa etapa que cobria esses blocos: concluídas.
+    function erradasDe(passo, de, ate) {
+      var bs = blocos.slice(de - 1, ate), ids = bs.map(function (b) { return b.id; }), propria = 'erradas|' + ids.join(',');
+      var chave = lanc[propria] ? propria : Object.keys(lanc).filter(function (k) {
+        var p = k.split('|'), outros = (p[1] || '').split(',');
+        return p[0] === 'erradas' && ids.every(function (id) { return outros.indexOf(id) >= 0; });
+      })[0] || propria;
+      var l = lanc[chave], feitas = true, qtd = 0;
+      ids.forEach(function (id) {
+        var t = lanc['todas|' + id], i = lanc['impares|' + id], p = lanc['pares|' + id];
+        if (!t && !(i && p)) feitas = false;
+        [t, i, p].forEach(function (x) { if (x) qtd += x.erros; });
+      });
+      var semErros = feitas && qtd === 0; // nada a refazer: a etapa fica concluída sozinha
+      return { tipo: 'pdf', parte: 'erradas', passo: passo, indice: ate, bloco: bs[bs.length - 1], blocos: bs, chave: propria, qtd: qtd,
+        feitas: l ? l.feitas : 0, acertos: l ? l.acertos : 0, erros: l ? l.erros : 0, ultimo: l ? l.ultimo : null, concluido: !!l || semErros, semErros: semErros && !l };
+    }
+    function sequencia() {
+      for (var n = 1; n <= N; n++) {
+        var b = blocos[n - 1], fez = function (parte, k) { return !!lanc[parte + '|' + blocos[k - 1].id]; };
+        itens.push({ tipo: 'teoria', passo: n, indice: n, bloco: b, topicos: progresso[n - 1].topicos, aulas: progresso[n - 1].aulas, concluido: progresso[n - 1].teoriaConcluida });
+        // Último bloco: todas as questões numa etapa só. Se as ímpares dele já tinham sido lançadas, faltam só as pares.
+        // Bloco que já foi o último (e teve todas as questões lançadas) não volta a pedir ímpares e pares.
+        var emPartes = fez('impares', n) && !fez('todas', n);
+        itens.push(etapa(fez('todas', n) || (n === N && !emPartes) ? 'todas' : 'impares', n, n));
+        if (n > 1 && !fez('todas', n - 1)) itens.push(etapa('pares', n, n - 1));
+        if (n === N && emPartes) itens.push(etapa('pares', n, n));
+        if (n < N) { if (n % 2 === 1 && n > 2) itens.push(erradasDe(n, n - 2, n - 1)); continue; }
+        if (N === 1 || N % 2 === 0) { itens.push(erradasDe(N, Math.max(1, N - 1), N)); continue; }
+        // Número ímpar de blocos: as dos 3 últimos juntas; se as do par já foram lançadas, só as do último.
+        var par = erradasDe(N, N - 2, N - 1);
+        if (par.concluido && !par.semErros) { itens.push(par); itens.push(erradasDe(N, N, N)); }
+        else itens.push(erradasDe(N, N - 2, N));
+      }
+    }
+    if (!regraAntiga) sequencia();
+    // Sequência antiga (até dez/2026), só para quem já tinha terminado por ela. As pares do último bloco não entravam.
     // Última linha: teoria e ímpares do último bloco e as erradas dos blocos que ainda não tiveram as suas (dez/2026: antes
     // eram as erradas de todos os blocos; quem já lançou essa etapa antiga continua com ela, concluída).
-    for (var n = 1; n <= N; n++) {
+    for (var n = 1; regraAntiga && n <= N; n++) {
       itens.push({ tipo: 'teoria', passo: n, indice: n, bloco: blocos[n - 1], topicos: progresso[n - 1].topicos, aulas: progresso[n - 1].aulas, concluido: progresso[n - 1].teoriaConcluida });
       itens.push(etapa('impares', n, n));
       if (n === N) {
@@ -997,6 +1043,13 @@ var Dados = (function () {
       d.errosTodosVisto = true; mudou = true;
       semErrosTodos = true;
       try { if (planoTeoria(d.id).concluido) d.errosTodos = 'dispensada'; } finally { semErrosTodos = false; }
+    });
+    // Questões do PDF (dez/2026: erradas na linha seguinte e todas as questões no último bloco): quem já terminou fica como está.
+    db.disciplinas.forEach(function (d) {
+      if (d.pdfRegraVisto) return;
+      d.pdfRegraVisto = true; mudou = true;
+      pdfRegraAntiga = true;
+      try { if (questoesPdf(d.id) && planoTeoria(d.id).concluido) d.pdfRegra = 'antiga'; } finally { pdfRegraAntiga = false; }
     });
     return mudou;
   }

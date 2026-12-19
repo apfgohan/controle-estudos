@@ -320,7 +320,7 @@ var Dashboard = (function () {
         : 'Resolver as questões favoritadas ' + alvo;
     }
     if (it.tipo === 'anotacoes') return 'Resolver as questões com anotações';
-    if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') + ' (PDF)';
+    if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver ' + (it.parte === 'todas' ? '' : 'as ') + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ').replace(/^Todas /, 'todas ') + ' (PDF)';
     if (it.tipo === 'erros') return 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
     return 'Realizar a ' + it.numero + 'ª bateria de questões do ' + it.bloco.nome;
   }
@@ -360,7 +360,7 @@ var Dashboard = (function () {
       var aulasPdf = [];
       atual.blocos.forEach(function (b) { Dados.aulasDe(b.id).forEach(function (a) { if (a.tipo === 'pdf') aulasPdf.push(a); }); });
       detalhe = el('div', null, [
-        atual.parte === 'erradas' ? el('p', { class: 'rec-nesta-meta' }, [el('strong', { text: atual.qtd + (atual.qtd === 1 ? ' questão errada' : ' questões erradas') }), ' nas ímpares e pares ' + (atual.blocos.length === 1 ? 'deste bloco' : 'destes blocos') + '.']) : null,
+        atual.parte === 'erradas' ? el('p', { class: 'rec-nesta-meta' }, [el('strong', { text: atual.qtd + (atual.qtd === 1 ? ' questão errada' : ' questões erradas') }), ' nas questões do PDF ' + (atual.blocos.length === 1 ? 'deste bloco' : 'destes blocos') + '.']) : null,
         aulasPdf.length ? el('ul', { class: 'rec-topicos' }, aulasPdf.slice(0, 4).map(function (a) {
           var ler = PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + a.id }, [UI.icone('livro'), 'Abrir PDF']) : null;
           return el('li', null, [a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: Dados.nomeAula(a) }) : Dados.nomeAula(a), ler]);
@@ -826,7 +826,7 @@ var Dashboard = (function () {
       nome = 'Anotações';
       sub = it.caderno ? (it.feitas && !it.concluido ? it.feitas + ' feitas' : 'Favoritadas') : 'Cadastrar caderno';
     } else if (it.tipo === 'pdf') {
-      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : 'Erradas';
+      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : it.parte === 'todas' ? 'Todas' : 'Erradas';
       sub = it.parte === 'erradas' ? (it.semErros ? 'Sem erros · ' : '') + (it.blocos.length === 1 ? it.blocos[0].nome : Dados.nomePar({ blocos: it.blocos })) : it.bloco.nome;
     } else if (it.tipo === 'erros') {
       nome = 'Erros';

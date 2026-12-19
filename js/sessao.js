@@ -667,7 +667,7 @@ var Sessao = (function () {
           el('input', { type: 'number', min: 0, step: 1, value: l[campo], oninput: function (e) { l[campo] = e.target.value; atualizarTotal(); } })]); };
         return el('div', { class: 'linha-caderno-grupo' }, [
           el('div', { class: 'linha-caderno' }, [
-            el('div', { class: 'campo' }, [el('span', { class: 'campo-rotulo', text: 'Questões do PDF' }), el('strong', { class: 'linha-pdf-titulo', text: l.pdfTitulo || ('Questões ' + Dados.nomeParte(l.pdf.parte)) })]),
+            el('div', { class: 'campo' }, [el('span', { class: 'campo-rotulo', text: 'Questões do PDF' }), el('strong', { class: 'linha-pdf-titulo', text: l.pdfTitulo || Dados.tituloPdf(l.pdf.chave) })]),
             num('acertos', 'Acertos'), num('erros', 'Erros')
           ]),
           el('span', { class: 'campo-ajuda', text: (l.pdfQtd ? l.pdfQtd + (l.pdfQtd === 1 ? ' questão errada para refazer. ' : ' questões erradas para refazer. ') : '') + 'Ao lançar, esta etapa fica concluída; os erros entram na etapa das erradas.' })

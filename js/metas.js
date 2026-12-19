@@ -88,7 +88,7 @@ var Metas = (function () {
     } else if (it.tipo === 'anotacoes') {
       det = it.caderno ? it.caderno.nome + ' · questões com anotações' : 'Cadastre o caderno de questões com anotações';
     } else if (it.tipo === 'pdf') {
-      det = it.parte === 'erradas' ? (it.qtd ? plural(it.qtd, 'questão errada', 'questões erradas') : 'Questões que você errar nas ímpares e pares') : 'Questões do próprio PDF da aula';
+      det = it.parte === 'erradas' ? (it.qtd ? plural(it.qtd, 'questão errada', 'questões erradas') : 'Questões que você errar no PDF') : 'Questões do próprio PDF da aula';
     } else if (it.tipo === 'erros') {
       det = (it.caderno ? it.caderno.nome : 'Cadastre o caderno de erros') + (it.qtd ? ' · ' + plural(it.qtd - it.feitas, 'questão', 'questões') : '');
     }
