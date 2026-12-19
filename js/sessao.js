@@ -287,13 +287,33 @@ var Sessao = (function () {
       est.segundos = (Number(horas.value) || 0) * 3600 + (Number(minutos.value) || 0) * 60;
     }
 
-    var area = el('div', { class: 'sessao-area' });
-    function desenharArea() {
+    // Modo Revisão: os links das questões erradas nesta tarefa, para refazer antes da próxima da matéria.
+    var linksErradas = el('textarea', { rows: 3, placeholder: 'https://www.tecconcursos.com.br/questoes/1234567\nUm por linha ou todos juntos (só os números também valem)', oninput: contarErradas });
+    var lidasErradas = el('span', { class: 'campo-ajuda', 'aria-live': 'polite' });
+    var caixaErradas = el('div', { class: 'sessao-erradas', hidden: true }, [UI.campo('Links das questões que errei (para refazer)', linksErradas), lidasErradas]);
+    function errosLancados() {
+      var n = est.linhas.reduce(function (s, l) { return s + (Number(l.erros) || 0); }, 0);
+      if (est.tipo === 'revisao') for (var ch in est.assuntos) n += Number(est.assuntos[ch].erros) || 0;
+      return n;
+    }
+    function contarErradas() {
+      var n = Dados.numerosTec(linksErradas.value).length, e = errosLancados();
+      lidasErradas.textContent = n ? n + (n === 1 ? ' questão reconhecida' : ' questões reconhecidas') + (e ? ' · ' + e + (e === 1 ? ' erro lançado' : ' erros lançados') : '')
+        : linksErradas.value.trim() ? 'Nenhuma questão do TEC reconhecida ainda.'
+        : 'Opcional. Elas aparecem para refazer antes da próxima tarefa desta matéria. Se deixar em branco, dá para colar depois, na meta.';
+    }
+    function mostrarErradas() {
+      caixaErradas.hidden = !!existente || est.tipo === 'teoria' || Dados.modoDeEstudo(est.disciplinaId).modo !== 'revisao';
+      contarErradas();
+    }
+
+    var area = el('div', { class: 'sessao-area', oninput: contarErradas });    function desenharArea() {
       area.innerHTML = '';
       var partes = est.tipo === 'teoria' ? areaTeoria(est)
         : est.tipo === 'revisao' ? areaRevisao(est, desenharArea)
         : areaQuestoes(est, desenharArea);
       [].concat(partes).forEach(function (n) { if (n) area.appendChild(n); });
+      mostrarErradas();
     }
 
     var anotacao = el('textarea', { rows: 3, value: existente ? existente.anotacao : '', placeholder: 'Ex.: Fazer 30 questões do Bloco 10. / Revisar art. 156 antes de continuar.' });
@@ -346,12 +366,15 @@ var Sessao = (function () {
         }
         campos.cadernos = porAssunto.concat(linhas);
       }
+      var colouErradas = !caixaErradas.hidden && linksErradas.value.trim();
+      if (colouErradas && !Dados.numerosTec(linksErradas.value).length) return mostrarErro('Não reconheci nenhuma questão do TEC nos links das erradas. O link termina com /questoes/ e o número da questão.');
 
       var patenteAntes = Patentes.calcular();
       var vezAntes = Dados.proximaDoCiclo();
       var criada = null;
       if (existente) Dados.atualizarSessao(existente.id, campos);
       else criada = Dados.criarSessao(campos);
+      if (criada && colouErradas) Dados.adicionarErradas(est.disciplinaId, criada.id, linksErradas.value);
       var vezDepois = Dados.proximaDoCiclo();
       if (est.tipo === 'teoria' && est.concluir) {
         // Aulas com páginas só ficam concluídas quando as páginas lidas chegam ao total.
@@ -376,8 +399,6 @@ var Sessao = (function () {
       } else {
         UI.aviso((existente ? 'Sessão atualizada' : 'Estudo lançado') + xpTexto);
       }
-      // Modo Revisão: com erros na tarefa, pede os links das erradas para refazer antes da próxima.
-      if (criada && window.Dashboard && Dashboard.aposLancarRevisao) Dashboard.aposLancarRevisao(criada);
     }
 
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }];
@@ -407,6 +428,7 @@ var Sessao = (function () {
         ])
       ]),
       area,
+      caixaErradas,
       UI.campo('Anotação para a próxima vez', anotacao, 'Aparece na disciplina e no ciclo, para você saber o que fazer quando ela voltar.'),
       erro
     ], botoes);

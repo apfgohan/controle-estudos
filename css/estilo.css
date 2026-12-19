@@ -2580,6 +2580,9 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .rf-item em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--vermelho); }
 .rf-quadro { flex: 1; border: 0; background: #fff; min-width: 0; }
 @media (max-width: 700px) { .rf-lado { display: none; } .rf-barra { gap: 8px; padding: 8px 10px; } }
+.sessao-erradas { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--vermelho-borda); border-radius: 12px; background: var(--vermelho-claro); }
+.sessao-erradas[hidden] { display: none; }
+.sessao-erradas .campo { margin-bottom: 4px; }
 .rf-sem { margin-top: 6px; font-size: 12.5px; color: var(--texto-2); }
 .rf-linha.ok .rf-res { color: var(--verde); } .rf-linha.no .rf-res { color: var(--vermelho); }
 .rc-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

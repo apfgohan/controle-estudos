@@ -553,12 +553,6 @@ var Dashboard = (function () {
       } }
     ].filter(Boolean), { icone: 'link' });
   }
-  // Chamado pelo lançamento: tarefa de questões de matéria no Modo Revisão com erros → pede os links.
-  function aposLancarRevisao(sessao) {
-    var d = sessao && Dados.disciplina(sessao.disciplinaId), n = Dados.errosDaSessao(sessao);
-    if (!d || !n || sessao.tipo === 'teoria' || Dados.modoDeEstudo(d.id).modo !== 'revisao') return;
-    setTimeout(function () { pedirLinksErradas(d, sessao, n); }, 300);
-  }
   // Painel das erradas dentro do programa: a questão do TEC num quadro (com o seu login do TEC no navegador), a lista ao
   // lado e as marcações. Se o TEC não abrir no quadro, "Abrir numa janela" abre a mesma questão fora.
   var painelRf = null;
@@ -627,7 +621,6 @@ var Dashboard = (function () {
   function caixaRefazer(d, op) {
     var lista = Dados.erradasParaRefazer(d.id), sem = Dados.erradasSemLinks(d.id);
     if (!lista.length && !sem) return null;
-    function cronometro() { if (op && window.Sessao && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op)); }
     if (!lista.length) {
       return el('div', { class: 'rec-refazer' }, [UI.icone('alerta'), el('div', null, [
         el('span', null, [el('strong', { text: 'A tarefa anterior teve ' + sem.erros + (sem.erros === 1 ? ' questão errada' : ' questões erradas') + '.' }), ' Cole os links para refazê-las antes desta tarefa.']),
@@ -2571,6 +2564,6 @@ var Dashboard = (function () {
     render: render,
     mostrarAjusteCiclo: mostrarAjusteCiclo,
     linhaTopo: linhaTopo, indicadores: indicadores, cartaoProxima: cartaoProxima, painelCiclo: painelCiclo,
-    detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, aposLancarRevisao: aposLancarRevisao, pedirLinksErradas: pedirLinksErradas, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
+    detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
   };
 })();
