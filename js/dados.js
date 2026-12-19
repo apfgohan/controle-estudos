@@ -44,6 +44,8 @@ var Dados = (function () {
       // Aba Anki (cards do Gerador, comum a todas as fases): agenda de cada card, dias com revisão, matéria escolhida
       // à mão para cada baralho e as importações de .apkg (destino, Drive). Os cards em si ficam no aparelho (AnkiDados).
       anki: { cards: {}, materias: {}, dias: {}, importacoes: {}, excluidos: {} },
+      // Modo Revisão: questões erradas na tarefa anterior, para refazer antes da próxima (ver "Erradas da tarefa anterior").
+      refazer: { itens: {}, dispensadas: {} },
       // Fase de estudo: 'pre' (Pré-Edital) ou o id de um concurso (Pós-Edital). Cada fase é um espaço separado
       // (matérias, cadernos, estudos…): o ativo fica no topo destes dados e os outros em `espacos`.
       fases: { atual: 'pre', concursos: [] }, // concursos: { id, nome, esfera, banca, bancaOutra, dataProva, criadoEm }
@@ -221,6 +223,9 @@ var Dados = (function () {
     if (!d.fases.atual || (d.fases.atual !== 'pre' && !d.fases.concursos.some(function (c) { return c.id === d.fases.atual; }))) d.fases.atual = 'pre';
     Object.keys(d.espacos).forEach(function (id) { if (d.espacos[id]) normalizarEspaco(d.espacos[id]); });
     normalizarEspaco(d);
+    if (!d.refazer.itens) d.refazer.itens = {};
+    if (!d.refazer.dispensadas) d.refazer.dispensadas = {};
+    Object.keys(d.refazer.itens).forEach(function (k) { if (!Array.isArray(d.refazer.itens[k].tent)) d.refazer.itens[k].tent = []; });
     garantirPastasTeoria(d);
     (d.blocos || []).forEach(function (b) { if (!Array.isArray(b.materiais)) b.materiais = []; });
     (d.incidencias || []).forEach(function (i) { if (!Array.isArray(i.assuntos)) i.assuntos = []; });
@@ -1491,8 +1496,79 @@ var Dados = (function () {
     return s;
   }
 
-  // ---------- Meta batida ----------
-  // Conta como meta batida o lançamento pela meta da vez (o que avança o ciclo) de matéria no Modo Leitura que
+  // ---------- Erradas da tarefa anterior (Modo Revisão) ----------
+  // Os links das questões erradas numa tarefa do Modo Revisão (simulado, favoritadas, pontos fracos) são refeitos antes da
+  // tarefa seguinte da matéria. Errou de novo: volta antes da próxima. Comum a todas as fases (ids de matéria são únicos).
+  // db.refazer.itens: 'disciplinaId|numero' -> { d, num, link, sessaoId, criadoEm, u, tent: [{ t, ok }], fora }
+  // db.refazer.dispensadas: sessaoId -> quando (tarefa com erros cujos links você decidiu não colar)
+  function numerosTec(texto) {
+    var r = [], m, re = /tecconcursos\.com\.br\/questoes\/(\d+)|(?:^|[\s,;])(\d{5,9})(?=$|[\s,;])/g;
+    texto = String(texto || '');
+    while ((m = re.exec(texto))) { var n = m[1] || m[2]; if (r.indexOf(n) < 0) r.push(n); }
+    return r;
+  }
+  function linkQuestaoTec(num) { return 'https://www.tecconcursos.com.br/questoes/' + num; }
+  // Última tarefa de questões lançada da matéria (o que separa uma "rodada" de erradas da seguinte).
+  function ultimaTarefaQuestoes(disciplinaId) {
+    var u = null;
+    db.sessoes.forEach(function (s) {
+      if (s.disciplinaId !== disciplinaId || s.tipo === 'teoria' || s.tipo === 'anki' || !(s.cadernos || []).length) return;
+      if (!u || (s.criadoEm || 0) > (u.criadoEm || 0)) u = s;
+    });
+    return u;
+  }
+  function errosDaSessao(s) { return (s && s.cadernos || []).reduce(function (n, l) { return n + (Number(l.erros) || 0); }, 0); }
+  function adicionarErradas(disciplinaId, sessaoId, texto) {
+    var nums = numerosTec(texto), agora = Date.now(), novas = 0;
+    nums.forEach(function (n) {
+      var k = disciplinaId + '|' + n, x = db.refazer.itens[k];
+      if (x && !x.fora) {
+        // Já estava na lista: se tinha acertado, volta a ficar pendente (errou de novo numa tarefa).
+        var ult = x.tent[x.tent.length - 1];
+        if (ult && ult.ok) { x.tent.push({ t: agora, ok: false, nova: true }); x.u = agora; novas++; }
+        return;
+      }
+      db.refazer.itens[k] = { d: disciplinaId, num: n, link: linkQuestaoTec(n), sessaoId: sessaoId || null, criadoEm: agora, u: agora, tent: [] };
+      novas++;
+    });
+    if (sessaoId) delete db.refazer.dispensadas[sessaoId];
+    salvar();
+    return { lidas: nums.length, novas: novas };
+  }
+  // Situação de cada questão desde a última tarefa de questões da matéria:
+  //  pendente = ainda não refeita nesta rodada (nova, ou errada de novo numa rodada anterior);
+  //  feita = refeita nesta rodada (ok = acertou). As acertadas em rodadas anteriores saem da lista.
+  function erradasParaRefazer(disciplinaId) {
+    var ult = ultimaTarefaQuestoes(disciplinaId), corte = ult ? ult.criadoEm || 0 : 0, lista = [];
+    Object.keys(db.refazer.itens).forEach(function (k) {
+      var x = db.refazer.itens[k];
+      if (x.d !== disciplinaId || x.fora) return;
+      var reais = x.tent.filter(function (t) { return !t.nova; }), u = reais[reais.length - 1];
+      var nestaRodada = u && u.t > corte;
+      if (u && u.ok && !nestaRodada && x.tent[x.tent.length - 1] === u) return; // acertou antes desta rodada: resolvida
+      lista.push({ chave: k, num: x.num, link: x.link, criadoEm: x.criadoEm, sessaoId: x.sessaoId, feita: !!nestaRodada, ok: nestaRodada ? u.ok : null, vezes: reais.filter(function (t) { return !t.ok; }).length });
+    });
+    return lista.sort(function (a, b) { return a.criadoEm - b.criadoEm || (a.num < b.num ? -1 : 1); });
+  }
+  function marcarErrada(chave, ok) {
+    var x = db.refazer.itens[chave]; if (!x) return;
+    x.tent.push({ t: Date.now(), ok: !!ok }); x.u = Date.now(); salvar();
+  }
+  function desfazerErrada(chave) {
+    var x = db.refazer.itens[chave]; if (!x || !x.tent.length) return;
+    x.tent.pop(); x.u = Date.now(); salvar();
+  }
+  function tirarErrada(chave) { var x = db.refazer.itens[chave]; if (!x) return; x.fora = true; x.u = Date.now(); salvar(); }
+  function dispensarErradas(sessaoId) { db.refazer.dispensadas[sessaoId] = Date.now(); salvar(); }
+  // A última tarefa teve erros e ainda não há links dela (nem a decisão de não colar): pede os links.
+  function erradasSemLinks(disciplinaId) {
+    var s = ultimaTarefaQuestoes(disciplinaId), n = errosDaSessao(s);
+    if (!s || !n || db.refazer.dispensadas[s.id]) return null;
+    var tem = Object.keys(db.refazer.itens).some(function (k) { var x = db.refazer.itens[k]; return x.sessaoId === s.id || (x.d === disciplinaId && (x.criadoEm || 0) >= (s.criadoEm || 0)); });
+    return tem ? null : { sessao: s, erros: n };
+  }
+
+  // ---------- Meta batida ----------  // Conta como meta batida o lançamento pela meta da vez (o que avança o ciclo) de matéria no Modo Leitura que
   // concluiu uma etapa rumo ao fim da teoria: na teoria, terminar uma aula/PDF; nas questões, concluir a bateria
   // (ou rodada de favoritadas, caderno de erros etc.). Leitura parcial, bateria incompleta e matéria no Modo
   // Revisão avançam o ciclo, mas não contam.
@@ -1956,6 +2032,14 @@ var Dados = (function () {
         var a = la.importacoes[k], b = ra.importacoes[k];
         if (!b || a.excluida || (!b.excluida && !b.driveId && a.driveId)) ra.importacoes[k] = a;
       });
+    }
+    // Erradas para refazer: de cada questão fica a mudança mais recente; das dispensas, a soma.
+    if (l.refazer) {
+      var rr = r.refazer || (r.refazer = {}), lr = l.refazer;
+      if (!rr.itens) rr.itens = {};
+      if (!rr.dispensadas) rr.dispensadas = {};
+      Object.keys(lr.itens || {}).forEach(function (k) { var a = lr.itens[k], b = rr.itens[k]; if (!b || (a.u || 0) > (b.u || 0)) rr.itens[k] = a; });
+      Object.keys(lr.dispensadas || {}).forEach(function (k) { if (!rr.dispensadas[k]) rr.dispensadas[k] = lr.dispensadas[k]; });
     }
     return { dados: r, adicionadas: add, removidas: rem };
   }
@@ -2544,6 +2628,8 @@ var Dados = (function () {
 
   return {
     get db() { return db; },
+    numerosTec: numerosTec, adicionarErradas: adicionarErradas, erradasParaRefazer: erradasParaRefazer, marcarErrada: marcarErrada,
+    desfazerErrada: desfazerErrada, tirarErrada: tirarErrada, dispensarErradas: dispensarErradas, erradasSemLinks: erradasSemLinks, errosDaSessao: errosDaSessao,
     salvar: salvar, substituir: substituir,
     novoId: novoId,
     porOrdem: porOrdem,

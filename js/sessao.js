@@ -349,8 +349,9 @@ var Sessao = (function () {
 
       var patenteAntes = Patentes.calcular();
       var vezAntes = Dados.proximaDoCiclo();
+      var criada = null;
       if (existente) Dados.atualizarSessao(existente.id, campos);
-      else Dados.criarSessao(campos);
+      else criada = Dados.criarSessao(campos);
       var vezDepois = Dados.proximaDoCiclo();
       if (est.tipo === 'teoria' && est.concluir) {
         // Aulas com páginas só ficam concluídas quando as páginas lidas chegam ao total.
@@ -375,6 +376,8 @@ var Sessao = (function () {
       } else {
         UI.aviso((existente ? 'Sessão atualizada' : 'Estudo lançado') + xpTexto);
       }
+      // Modo Revisão: com erros na tarefa, pede os links das erradas para refazer antes da próxima.
+      if (criada && window.Dashboard && Dashboard.aposLancarRevisao) Dashboard.aposLancarRevisao(criada);
     }
 
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }];

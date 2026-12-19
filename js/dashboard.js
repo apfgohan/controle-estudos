@@ -527,6 +527,146 @@ var Dashboard = (function () {
     return n;
   }
 
+  // ---------- Erradas da tarefa anterior (Modo Revisão) ----------
+  // Antes da tarefa do momento, as questões erradas na tarefa anterior da matéria: cada uma abre o TEC numa janela ao
+  // lado (sempre a mesma) e você marca se acertou. As que errar de novo voltam antes da próxima tarefa.
+  function abrirQuestaoTec(link) {
+    var w = Math.round(screen.availWidth / 2);
+    var j = window.open(link, 'questao-tec', 'width=' + w + ',height=' + screen.availHeight + ',left=' + (screen.availWidth - w) + ',top=0');
+    if (j) try { j.focus(); } catch (e) { /* outra janela */ }
+  }
+  function pedirLinksErradas(d, sessao, erros) {
+    var campo = el('textarea', { rows: 6, placeholder: 'https://www.tecconcursos.com.br/questoes/1234567\nhttps://www.tecconcursos.com.br/questoes/2345678\n(ou só os números, um por linha)' });
+    var lidos = el('div', { class: 'data-fraca' });
+    campo.addEventListener('input', function () { var n = Dados.numerosTec(campo.value).length; lidos.textContent = n ? n + (n === 1 ? ' questão reconhecida' : ' questões reconhecidas') + (erros ? ' de ' + erros + ' erradas' : '') : ''; });
+    UI.modal('Erradas para refazer — ' + d.nome, [
+      el('p', { class: 'modal-desc', text: (erros ? 'Você errou ' + erros + (erros === 1 ? ' questão' : ' questões') + ' nesta tarefa. ' : '') + 'Cole os links das erradas (do TEC, um por linha ou todos juntos): elas serão refeitas antes da próxima tarefa de ' + d.nome + '.' }),
+      UI.campo('Links das questões', campo), lidos
+    ], [
+      sessao ? { texto: 'Não vou refazer', classe: 'btn-secundario btn-esquerda', acao: function () { Dados.dispensarErradas(sessao.id); App.atualizar(); } } : null,
+      { texto: 'Depois', classe: 'btn-secundario' },
+      { texto: 'Salvar', classe: 'btn-primario', acao: function () {
+        if (!Dados.numerosTec(campo.value).length) { lidos.textContent = 'Não achei nenhum link de questão do TEC (…tecconcursos.com.br/questoes/NÚMERO).'; campo.focus(); return false; }
+        var r = Dados.adicionarErradas(d.id, sessao ? sessao.id : null, campo.value);
+        App.atualizar();
+        UI.aviso(r.novas ? r.novas + (r.novas === 1 ? ' questão para refazer' : ' questões para refazer') : 'Essas questões já estavam na lista');
+      } }
+    ].filter(Boolean), { icone: 'link' });
+  }
+  // Chamado pelo lançamento: tarefa de questões de matéria no Modo Revisão com erros → pede os links.
+  function aposLancarRevisao(sessao) {
+    var d = sessao && Dados.disciplina(sessao.disciplinaId), n = Dados.errosDaSessao(sessao);
+    if (!d || !n || sessao.tipo === 'teoria' || Dados.modoDeEstudo(d.id).modo !== 'revisao') return;
+    setTimeout(function () { pedirLinksErradas(d, sessao, n); }, 300);
+  }
+  // Painel das erradas dentro do programa: a questão do TEC num quadro (com o seu login do TEC no navegador), a lista ao
+  // lado e as marcações. Se o TEC não abrir no quadro, "Abrir numa janela" abre a mesma questão fora.
+  var painelRf = null;
+  function fecharPainelRefazer() {
+    if (!painelRf) return;
+    painelRf.no.remove(); document.removeEventListener('keydown', painelRf.teclas, true);
+    document.body.classList.remove('rf-painel-aberto'); painelRf = null;
+    App.atualizar();
+  }
+  function painelRefazer(d, chave, op) {
+    if (painelRf) fecharPainelRefazer();
+    if (op && window.Sessao && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op));
+    var quadro = el('iframe', { class: 'rf-quadro', title: 'Questão do TEC', allow: 'clipboard-write; fullscreen' });
+    var lado = el('div', { class: 'rf-lado' }), barra = el('div', { class: 'rf-barra' }), atual = chave, carregada = '';
+    function lista() { return Dados.erradasParaRefazer(d.id); }
+    function mostrar() {
+      var ls = lista(), x = ls.filter(function (y) { return y.chave === atual; })[0] || ls.filter(function (y) { return !y.feita; })[0] || ls[0];
+      if (!x) { fecharPainelRefazer(); return; }
+      atual = x.chave;
+      if (carregada !== x.link) { quadro.src = x.link; carregada = x.link; }
+      var falta = ls.filter(function (y) { return !y.feita; }).length, i = ls.indexOf(x);
+      lado.innerHTML = '';
+      lado.appendChild(el('div', { class: 'rf-lado-topo' }, [el('strong', { text: d.nome }), el('span', { text: falta ? 'Faltam ' + falta + ' de ' + ls.length : 'Todas refeitas' })]));
+      ls.forEach(function (y, k) {
+        lado.appendChild(el('button', { type: 'button', class: 'rf-item' + (y.chave === atual ? ' atual' : '') + (y.feita ? (y.ok ? ' ok' : ' no') : ''), onclick: function () { atual = y.chave; mostrar(); } }, [
+          el('span', { class: 'rf-item-n', text: y.feita ? (y.ok ? '✓' : '✕') : String(k + 1) }),
+          el('span', { text: 'Questão ' + y.num }),
+          y.vezes ? el('em', { text: y.vezes + '×' }) : null
+        ]));
+      });
+      barra.innerHTML = '';
+      barra.appendChild(el('div', { class: 'rf-barra-info' }, [el('strong', { text: 'Questão ' + x.num }), el('span', { text: (i + 1) + ' de ' + ls.length + (x.vezes ? ' · errou ' + x.vezes + '× aqui' : '') })]));
+      barra.appendChild(el('div', { class: 'rf-barra-acoes' }, x.feita ? [
+        el('span', { class: 'rf-res ' + (x.ok ? 'ok' : 'no'), text: x.ok ? '✓ Acertou' : '✕ Errou: volta na próxima tarefa' }),
+        el('button', { type: 'button', class: 'btn btn-secundario', text: 'Desfazer', onclick: function () { Dados.desfazerErrada(x.chave); mostrar(); } }),
+        falta ? el('button', { type: 'button', class: 'btn btn-primario', text: 'Próxima →', onclick: proxima }) : el('button', { type: 'button', class: 'btn btn-primario', text: 'Concluir', onclick: fecharPainelRefazer })
+      ] : [
+        el('button', { type: 'button', class: 'btn rf-certo', title: 'Acertei (tecla C)', text: '✓ Acertei', onclick: function () { marcar(true); } }),
+        el('button', { type: 'button', class: 'btn rf-errado', title: 'Errei de novo (tecla E)', text: '✕ Errei', onclick: function () { marcar(false); } })
+      ]));
+      barra.appendChild(el('div', { class: 'rf-barra-fim' }, [
+        el('button', { type: 'button', class: 'link', title: 'Se a questão não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(x.link); } }),
+        el('button', { type: 'button', class: 'rf-fechar', title: 'Fechar (Esc)', 'aria-label': 'Fechar', text: '✕', onclick: fecharPainelRefazer })
+      ]));
+    }
+    function marcar(ok) { Dados.marcarErrada(atual, ok); mostrar(); }
+    function proxima() {
+      var ls = lista(), i = ls.map(function (y) { return y.chave; }).indexOf(atual);
+      var n = ls.slice(i + 1).concat(ls.slice(0, i)).filter(function (y) { return !y.feita; })[0];
+      if (n) { atual = n.chave; mostrar(); } else fecharPainelRefazer();
+    }
+    var no = el('div', { class: 'rf-painel', role: 'dialog', 'aria-label': 'Refazer as erradas' }, [barra, el('div', { class: 'rf-meio' }, [lado, quadro])]);
+    function teclas(e) {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
+      if (e.key === 'Escape') { e.preventDefault(); fecharPainelRefazer(); return; }
+      var x = lista().filter(function (y) { return y.chave === atual; })[0];
+      if (x && !x.feita && (e.key === 'c' || e.key === 'C')) marcar(true);
+      else if (x && !x.feita && (e.key === 'e' || e.key === 'E')) marcar(false);
+      else if (x && x.feita && (e.key === 'ArrowRight' || e.key === 'Enter')) { e.preventDefault(); proxima(); }
+    }
+    document.addEventListener('keydown', teclas, true);
+    document.body.appendChild(no); document.body.classList.add('rf-painel-aberto');
+    painelRf = { no: no, teclas: teclas };
+    mostrar();
+  }
+  function caixaRefazer(d, op) {
+    var lista = Dados.erradasParaRefazer(d.id), sem = Dados.erradasSemLinks(d.id);
+    if (!lista.length && !sem) return null;
+    function cronometro() { if (op && window.Sessao && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op)); }
+    if (!lista.length) {
+      return el('div', { class: 'rec-refazer' }, [UI.icone('alerta'), el('div', null, [
+        el('span', null, [el('strong', { text: 'A tarefa anterior teve ' + sem.erros + (sem.erros === 1 ? ' questão errada' : ' questões erradas') + '.' }), ' Cole os links para refazê-las antes desta tarefa.']),
+        el('div', { class: 'rec-anki-acoes' }, [
+          UI.botao('Colar os links', function () { pedirLinksErradas(d, sem.sessao, sem.erros); }, 'btn-secundario', 'link'),
+          el('button', { type: 'button', class: 'link', text: 'Não vou refazer', onclick: function () { Dados.dispensarErradas(sem.sessao.id); App.atualizar(); } })
+        ])
+      ])]);
+    }
+    var falta = lista.filter(function (x) { return !x.feita; }), acertos = lista.filter(function (x) { return x.ok; }).length;
+    var linhas = lista.map(function (x, i) {
+      return el('div', { class: 'rf-linha' + (x.feita ? (x.ok ? ' ok' : ' no') : '') }, [
+        el('span', { class: 'rf-num', text: (i + 1) + '.' }),
+        el('a', { href: x.link, title: 'Abrir a questão aqui no programa', onclick: function (e) { e.preventDefault(); painelRefazer(d, x.chave, op); }, text: 'Questão ' + x.num }),
+        x.vezes ? el('span', { class: 'rf-vezes', text: 'errou ' + x.vezes + '× aqui' }) : null,
+        el('span', { class: 'rf-acoes' }, x.feita ? [
+          el('span', { class: 'rf-res', text: x.ok ? '✓ Acertou' : '✕ Errou: volta na próxima' }),
+          el('button', { type: 'button', class: 'link', text: 'desfazer', onclick: function () { Dados.desfazerErrada(x.chave); App.atualizar(); } })
+        ] : [
+          el('button', { type: 'button', class: 'rf-bt ok', title: 'Acertei', text: '✓', onclick: function () { Dados.marcarErrada(x.chave, true); App.atualizar(); } }),
+          el('button', { type: 'button', class: 'rf-bt no', title: 'Errei de novo', text: '✕', onclick: function () { Dados.marcarErrada(x.chave, false); App.atualizar(); } }),
+          el('button', { type: 'button', class: 'rf-tirar', title: 'Tirar da lista (sem refazer)', text: '×', onclick: function () { Dados.tirarErrada(x.chave); App.atualizar(); } })
+        ])
+      ]);
+    });
+    return el('div', { class: 'rec-refazer' + (falta.length ? '' : ' pronta') }, [UI.icone(falta.length ? 'caderno2' : 'check'), el('div', { class: 'rf-corpo' }, [
+      el('span', null, [el('strong', { text: falta.length ? 'Antes: refazer ' + (falta.length === lista.length ? (lista.length === 1 ? 'a 1' : 'as ' + lista.length) : falta.length + ' de ' + lista.length) + (lista.length === 1 ? ' errada' : ' erradas') + ' da tarefa anterior' : 'Erradas da tarefa anterior refeitas: ' + acertos + ' de ' + lista.length + ' certas' }),
+        falta.length ? ' Cada uma abre aqui no programa; resolva e marque se acertou. As que errar de novo voltam antes da próxima tarefa.' : ' Agora, a tarefa do momento.']),
+      el('div', { class: 'rf-lista' }, linhas),
+      sem ? el('div', { class: 'rf-sem' }, ['A última tarefa teve ' + sem.erros + (sem.erros === 1 ? ' errada' : ' erradas') + ' sem links: ',
+        el('button', { type: 'button', class: 'link', text: 'colar os links', onclick: function () { pedirLinksErradas(d, sem.sessao, sem.erros); } }), ' · ',
+        el('button', { type: 'button', class: 'link', text: 'não vou refazer', onclick: function () { Dados.dispensarErradas(sem.sessao.id); App.atualizar(); } })]) : null,
+      el('div', { class: 'rec-anki-acoes' }, [
+        falta.length ? UI.botao(falta.length === lista.length ? 'Começar a refazer' : 'Continuar', function () { painelRefazer(d, falta[0].chave, op); }, 'btn-primario', 'play') : null,
+        el('button', { type: 'button', class: 'link', text: '+ Colar mais links', onclick: function () { pedirLinksErradas(d, null, 0); } })
+      ])
+    ])]);
+  }
+
   // ---------- Recomendação do Modo Revisão ----------
   // Ciclo: caderno de simulado → favoritadas (dúvidas, depois erradas 2x+) → pontos fracos → próximo simulado.
   // plano.simulado já é o caderno da vez (ou o próximo, quando a etapa atual é favoritadas ou fracos).
@@ -665,6 +805,7 @@ var Dashboard = (function () {
         textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null
       ]),
       textoAjuda,
+      caixaRefazer(d, op),
       detalhe,
       el('div', { class: 'rc-rodape' }, [
         el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
@@ -2430,6 +2571,6 @@ var Dashboard = (function () {
     render: render,
     mostrarAjusteCiclo: mostrarAjusteCiclo,
     linhaTopo: linhaTopo, indicadores: indicadores, cartaoProxima: cartaoProxima, painelCiclo: painelCiclo,
-    detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
+    detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, aposLancarRevisao: aposLancarRevisao, pedirLinksErradas: pedirLinksErradas, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
   };
 })();
