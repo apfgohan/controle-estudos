@@ -566,7 +566,7 @@ var Dashboard = (function () {
     if (painelRf) fecharPainelRefazer();
     if (op && window.Sessao && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op));
     var quadro = el('iframe', { class: 'rf-quadro', title: 'Questão do TEC', allow: 'clipboard-write; fullscreen' });
-    var lado = el('div', { class: 'rf-lado' }), barra = el('div', { class: 'rf-barra' }), atual = chave, carregada = '';
+    var nums = el('div', { class: 'rf-nums' }), barra = el('div', { class: 'rf-barra' }), atual = chave, carregada = '';
     function lista() { return Dados.erradasParaRefazer(d.id); }
     function mostrar() {
       var ls = lista(), x = ls.filter(function (y) { return y.chave === atual; })[0] || ls.filter(function (y) { return !y.feita; })[0] || ls[0];
@@ -574,17 +574,16 @@ var Dashboard = (function () {
       atual = x.chave;
       if (carregada !== x.link) { quadro.src = x.link; carregada = x.link; }
       var falta = ls.filter(function (y) { return !y.feita; }).length, i = ls.indexOf(x);
-      lado.innerHTML = '';
-      lado.appendChild(el('div', { class: 'rf-lado-topo' }, [el('strong', { text: d.nome }), el('span', { text: falta ? 'Faltam ' + falta + ' de ' + ls.length : 'Todas refeitas' })]));
+      // As erradas como números no topo: verde = acertou, vermelho = errou de novo, contorno azul = a que está aberta.
+      nums.innerHTML = '';
       ls.forEach(function (y, k) {
-        lado.appendChild(el('button', { type: 'button', class: 'rf-item' + (y.chave === atual ? ' atual' : '') + (y.feita ? (y.ok ? ' ok' : ' no') : ''), onclick: function () { atual = y.chave; mostrar(); } }, [
-          el('span', { class: 'rf-item-n', text: y.feita ? (y.ok ? '✓' : '✕') : String(k + 1) }),
-          el('span', { text: 'Questão ' + y.num }),
-          y.vezes ? el('em', { text: y.vezes + '×' }) : null
-        ]));
+        var dica = 'Questão ' + y.num + (y.feita ? (y.ok ? ' · acertou' : ' · errou de novo') : '') + (y.vezes ? ' · errou ' + y.vezes + '× aqui' : '');
+        nums.appendChild(el('button', { type: 'button', class: 'rf-n' + (y.chave === atual ? ' atual' : '') + (y.feita ? (y.ok ? ' ok' : ' no') : ''), title: dica, 'aria-label': dica, text: String(k + 1), onclick: function () { atual = y.chave; mostrar(); } }));
       });
+      nums.hidden = ls.length < 2;
       barra.innerHTML = '';
-      barra.appendChild(el('div', { class: 'rf-barra-info' }, [el('strong', { text: 'Questão ' + x.num }), el('span', { text: (i + 1) + ' de ' + ls.length + (x.vezes ? ' · errou ' + x.vezes + '× aqui' : '') })]));
+      barra.appendChild(el('div', { class: 'rf-barra-info' }, [el('strong', { text: 'Questão ' + x.num }), el('span', { text: d.nome + ' · ' + (falta ? 'faltam ' + falta + ' de ' + ls.length : 'todas refeitas') + (x.vezes ? ' · errou ' + x.vezes + '× aqui' : '') })]));
+      barra.appendChild(nums);
       barra.appendChild(el('div', { class: 'rf-barra-acoes' }, x.feita ? [
         el('span', { class: 'rf-res ' + (x.ok ? 'ok' : 'no'), text: x.ok ? '✓ Acertou' : '✕ Errou: volta na próxima tarefa' }),
         el('button', { type: 'button', class: 'btn btn-secundario', text: 'Desfazer', onclick: function () { Dados.desfazerErrada(x.chave); mostrar(); } }),
@@ -595,6 +594,7 @@ var Dashboard = (function () {
       ]));
       barra.appendChild(el('div', { class: 'rf-barra-fim' }, [
         el('button', { type: 'button', class: 'link', title: 'Se a questão não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(x.link); } }),
+        el('button', { type: 'button', class: 'rf-fechar rf-tamanho', title: grande ? 'Voltar ao tamanho normal' : 'Aumentar', 'aria-label': grande ? 'Voltar ao tamanho normal' : 'Aumentar', text: grande ? '⤡' : '⤢', onclick: function () { tamanho(!grande); mostrar(); } }),
         el('button', { type: 'button', class: 'rf-fechar', title: 'Fechar (Esc)', 'aria-label': 'Fechar', text: '✕', onclick: fecharPainelRefazer })
       ]));
     }
@@ -604,7 +604,12 @@ var Dashboard = (function () {
       var n = ls.slice(i + 1).concat(ls.slice(0, i)).filter(function (y) { return !y.feita; })[0];
       if (n) { atual = n.chave; mostrar(); } else fecharPainelRefazer();
     }
-    var no = el('div', { class: 'rf-painel', role: 'dialog', 'aria-label': 'Refazer as erradas' }, [barra, el('div', { class: 'rf-meio' }, [lado, quadro])]);
+    // Caixa no centro, com o programa visível em volta; o tamanho escolhido vale para as próximas (neste aparelho).
+    var grande = false;
+    var no = el('div', { class: 'rf-fundo', onclick: function (e) { if (e.target === no) fecharPainelRefazer(); } },
+      el('div', { class: 'rf-painel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Refazer as erradas' }, [barra, quadro]));
+    function tamanho(g) { grande = g; no.classList.toggle('grande', g); try { localStorage.setItem('rfGrande', g ? '1' : ''); } catch (x) { /* sem armazenamento */ } }
+    try { if (localStorage.getItem('rfGrande')) tamanho(true); } catch (x) { /* sem armazenamento */ }
     function teclas(e) {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
       if (e.key === 'Escape') { e.preventDefault(); fecharPainelRefazer(); return; }
