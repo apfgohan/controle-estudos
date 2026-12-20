@@ -208,8 +208,11 @@ var Metas = (function () {
     var c = Dados.db.ciclo;
     var secao = el('section', { class: 'painel painel-proximas' }, [
       el('div', { class: 'grafico-topo' }, [
-        el('h2', { class: 'secao-titulo', text: 'Próximas metas' }),
-        el('span', { class: 'data-fraca', text: 'Previsão pelo ciclo, se as metas anteriores forem cumpridas' })
+        el('div', null, [
+          el('h2', { class: 'secao-titulo', text: 'Próximas metas' }),
+          el('span', { class: 'data-fraca', text: 'Previsão pelo ciclo, se as metas anteriores forem cumpridas' })
+        ]),
+        Dashboard.comparacaoSemana()
       ])
     ]);
     if (!c.itens.length) { secao.appendChild(el('p', { class: 'data-fraca', text: 'Monte o ciclo de estudos para ver as próximas metas.' })); return secao; }
@@ -297,8 +300,7 @@ var Metas = (function () {
     // Histórico do TEC do mês anterior ainda não importado (só para quem já usa as Estatísticas).
     var mensal = Dados.importacoes().length && window.Estatisticas ? Estatisticas.avisoMensal(true) : null;
     if (mensal) raiz.appendChild(mensal);
-    raiz.appendChild(Dashboard.linhaTopo());
-    raiz.appendChild(Dashboard.indicadores());
+    raiz.appendChild(Dashboard.caixaSemana());
     raiz.appendChild(el('div', { class: 'grade-topo' }, [
       Dashboard.cartaoProxima(),
       el('div', { class: 'coluna-lateral' }, [Dashboard.painelCiclo()])

@@ -1072,17 +1072,16 @@ var Dashboard = (function () {
     if (!c.itens.length) {
       return el('section', { class: 'painel painel-ciclo' }, [cab, el('p', { class: 'data-fraca', text: 'Nenhum ciclo montado ainda.' })]);
     }
-    var totalMin = c.itens.reduce(function (s, i) { return s + (i.minutosPlanejados || 0); }, 0);
-    var pct = c.posicaoAtual / c.itens.length * 100;
+    var pct = c.posicaoAtual / c.itens.length * 100, modos = resumoModosCiclo(c.itens, null, true);
     return el('section', { class: 'painel painel-ciclo' }, [
       cab,
       avisoModoCiclo(),
       el('div', { class: 'ciclo-resumo' }, [
         el('span', { text: 'Volta ' + ((c.voltas || 0) + 1) + ' · ' + c.posicaoAtual + ' de ' + c.itens.length + ' concluídas' }),
-        totalMin ? el('span', { class: 'data-fraca', text: 'Ciclo completo: ' + fmtMinutos(totalMin) }) : null
+        el('span', { class: 'data-fraca', title: 'Ciclo completo', text: modos.totalTexto })
       ]),
       UI.barra(pct),
-      resumoModosCiclo(c.itens),
+      modos,
       el('ol', { class: 'ciclo-lista' }, c.itens.map(function (item, i) {
         var d = Dados.disciplina(item.disciplinaId);
         var estado = i < c.posicaoAtual ? 'feito' : i === c.posicaoAtual ? 'atual' : '';
@@ -1192,7 +1191,8 @@ var Dashboard = (function () {
   }
 
   // Resumo do ciclo por modo: matérias, vagas e tempo (planejado; "≈" quando alguma vaga usa a duração média).
-  function resumoModosCiclo(itens, media) {
+  // semTotal: sem o quadro "Ciclo completo" (na página Metas o total vai para a linha da volta: resultado.totalTexto).
+  function resumoModosCiclo(itens, media, semTotal) {
     media = media || duracoesMedias();
     var r = { leitura: { mats: {}, vagas: 0, min: 0, est: false }, revisao: { mats: {}, vagas: 0, min: 0, est: false } };
     itens.forEach(function (x) {
@@ -1212,15 +1212,17 @@ var Dashboard = (function () {
       ]);
     }
     var total = r.leitura.min + r.revisao.min, est = r.leitura.est || r.revisao.est;
-    return el('div', { class: 'ciclo-modos', title: est ? 'Vagas sem tempo planejado usam a duração média das sessões da matéria nas últimas 12 semanas.' : 'Pelo tempo planejado de cada vaga.' }, [
+    var no = el('div', { class: 'ciclo-modos' + (semTotal ? ' dois' : ''), title: est ? 'Vagas sem tempo planejado usam a duração média das sessões da matéria nas últimas 12 semanas.' : 'Pelo tempo planejado de cada vaga.' }, [
       bloco('leitura', 'Modo Leitura', r.leitura),
       bloco('revisao', 'Modo Revisão', r.revisao),
-      el('div', { class: 'ciclo-modo-bloco total' }, [
+      semTotal ? null : el('div', { class: 'ciclo-modo-bloco total' }, [
         el('span', { class: 'ciclo-modo-rotulo', text: 'Ciclo completo' }),
         el('strong', { text: itens.length + (itens.length === 1 ? ' vaga' : ' vagas') }),
         el('span', { class: 'data-fraca', text: itens.length ? (est ? '≈ ' : '') + fmtHoras(Math.round(total) * 60) : '' })
       ])
     ]);
+    no.totalTexto = itens.length + (itens.length === 1 ? ' vaga' : ' vagas') + (itens.length ? ' · ' + (est ? '≈ ' : '') + fmtHoras(Math.round(total) * 60) : '');
+    return no;
   }
 
   // Editor do ciclo, em dois modos:
@@ -1662,6 +1664,104 @@ var Dashboard = (function () {
         linhaComparada('Horas', fmtHoras(agora.segundos), difSeg, difSeg ? sinal(difSeg) + fmtHoras(Math.abs(difSeg)) : 'igual'),
         linhaComparada('Questões', UI.fmtNum(agora.feitas), difQ, difQ ? sinal(difQ) + UI.fmtNum(Math.abs(difQ)) : 'igual')
       ])
+    ]);
+  }
+
+  // ---------- Sua semana (topo da página Metas) ----------
+  // À esquerda, 3 faixas empilhadas (desempenho da semana, tempo de estudo, etapas restantes); à direita, as barras da
+  // conclusão do edital e da meta de horas da semana. No cabeçalho, a sequência de dias e o recorde.
+  function caixaSemana() {
+    var hoje = UI.hoje(), seg = inicioSemana(hoje);
+    var agora = resumoPeriodo(seg, hoje), antes = resumoPeriodo(UI.somarDias(seg, -7), UI.somarDias(hoje, -7));
+    var total = resumoPeriodo('0000-01-01', '9999-12-31'), dia = resumoPeriodo(hoje, hoje);
+    var primeiro = Dados.db.sessoes.reduce(function (m, s) { return !m || s.data < m ? s.data : m; }, null);
+    var dias = primeiro ? UI.diasEntre(primeiro, hoje) + 1 : 0;
+    var pat = Patentes.calcular(), prev = Previsao.calcular(), mb = metasBatidas();
+    function pct1(v) { return UI.fmtPct(Math.round(v * 10) / 10); }
+    function sinal(v) { return v > 0 ? '+' : v < 0 ? '−' : ''; }
+    function clicavel(no, acao, dica) {
+      no.setAttribute('role', 'button'); no.setAttribute('tabindex', '0'); if (dica) no.title = dica;
+      no.addEventListener('click', acao);
+      no.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acao(e); } });
+      no.classList.add('clicavel');
+      return no;
+    }
+    function faixa(icone, cor, rot, sub, valor) {
+      return el('div', { class: 'ss-faixa ss-' + cor }, [
+        el('span', { class: 'ss-ic' }, UI.icone(icone)),
+        el('div', { class: 'ss-txt' }, [el('div', { class: 'ss-rot', text: rot }), el('div', { class: 'ss-sub' }, sub)]),
+        el('strong', { class: 'ss-num', text: valor })
+      ]);
+    }
+    // Desempenho: mesmos dias da semana passada (de segunda até o dia de hoje).
+    var difA = agora.feitas && antes.feitas ? Math.round((agora.pct - antes.pct) * 10) / 10 : null;
+    var fDes = faixa('alvo', 'verde', 'Desempenho semanal',
+      !agora.feitas ? 'sem questões nesta semana' : difA == null ? UI.fmtNum(agora.feitas) + ' questões' : [el('span', { class: classeDiferenca(difA), text: sinal(difA) + UI.fmtPct(Math.abs(difA)).replace('%', '') + ' p.p.' }), ' vs. semana passada'],
+      agora.feitas ? pct1(agora.pct) : '—');
+    var fTempo = faixa('relogio', 'azul', 'Tempo de estudo', [el('strong', { text: fmtHoras(dia.segundos) }), ' hoje · ', el('strong', { text: fmtHoras(dias ? total.segundos / dias : 0) }), '/dia'], fmtHoras(total.segundos));
+    var fEtapas = null;
+    if (!prev.vazio) {
+      var feitasE = prev.etapasConcluidas, todasE = prev.etapasConcluidas + prev.etapasRestantes;
+      fEtapas = clicavel(faixa('caderno', 'roxo', 'Etapas restantes', [el('strong', { text: UI.fmtNum(feitasE) }), ' de ' + UI.fmtNum(todasE) + ' concluídas'], UI.fmtNum(prev.etapasRestantes)),
+        function () { detalhePrevisao(prev); }, 'Ver a conclusão do edital por matéria');
+    }
+    // Barras: aulas concluídas de todas as matérias e horas da semana contra a meta.
+    var aulas = [];
+    Dados.db.blocos.forEach(function (b) { aulas = aulas.concat(b.materiais || []); });
+    var feitas = aulas.filter(function (a) { return a.concluido; }).length;
+    var metaSeg = (Number((Dados.db.metas || {}).horas) || 0) * 3600;
+    function linhaBarra(rot, sub, pct, valor, dir, extra) {
+      // Barra na largura toda: título e detalhe em cima, à esquerda; o número em cima, à direita; o complemento embaixo.
+      return el('div', { class: 'ss-linha' }, [
+        el('div', { class: 'ss-tt' }, [el('span', { class: 'ss-rot' }, [rot, extra || null]), el('span', { class: 'ss-sub' }, sub)]),
+        el('strong', { class: 'ss-val', text: valor }),
+        el('div', { class: 'ss-trilho' + (pct >= 100 ? ' completa' : '') }, el('i', { style: { width: Math.min(100, pct) + '%' } })),
+        el('div', { class: 'ss-dir' }, dir)
+      ]);
+    }
+    var previsaoTxt = prev.vazio ? 'cadastre as matérias' : prev.concluido ? 'teoria concluída' : prev.semRitmo ? 'sem ritmo para estimar'
+      : ['previsão ', el('strong', { text: Previsao.fmtMes(prev.data) })];
+    var difM = mb.agora - mb.antes;
+    var metasTxt = el('span', { class: 'previsao-metas', role: 'button', tabindex: '0', title: 'Ver quais foram (semana passada, até o mesmo dia: ' + mb.antes + ')',
+      onclick: function (e) { e.stopPropagation(); detalheMetasSemana(); },
+      onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detalheMetasSemana(); } } },
+      [el('strong', { text: UI.fmtNum(mb.agora) + (mb.agora === 1 ? ' meta batida' : ' metas batidas') }), difM ? el('span', { class: classeDiferenca(difM), text: ' ' + sinal(difM) + Math.abs(difM) }) : null]);
+    var lEdital = linhaBarra('Conclusão do edital', UI.fmtNum(feitas) + ' de ' + UI.fmtNum(aulas.length) + ' aulas',
+      aulas.length ? feitas / aulas.length * 100 : 0, aulas.length ? pct1(feitas / aulas.length * 100) : '—', previsaoTxt);
+    if (!prev.vazio) clicavel(lEdital, function () { detalhePrevisao(prev); }, prev.dataMeta ? 'Cumprindo a meta de ' + UI.fmtNum(prev.metaHoras) + ' h/semana: ' + Previsao.fmtMes(prev.dataMeta) + '. Clique para ver por matéria.' : 'Ver por matéria');
+    var lSemana = linhaBarra('Meta da semana', metasTxt, metaSeg ? agora.segundos / metaSeg * 100 : 0, fmtHoras(agora.segundos),
+      metaSeg ? ['de ' + fmtHoras(metaSeg) + ' · ', el('strong', { text: Math.floor(agora.segundos / metaSeg * 100) + '%' })] : 'sem meta de horas',
+      UI.botaoEngrenagem(editarMetas, 'Definir a meta de horas'));
+    var sq = pat.sequencia, dica = pat.pausa ? 'Em pausa até ' + UI.fmtData(pat.pausa.fim) : sq && !pat.estudouHoje ? 'Estude hoje para manter a sequência' : '';
+    return el('section', { class: 'painel sua-semana' }, [
+      el('div', { class: 'ss-cab' }, [
+        el('span', { class: 'ss-titulo', text: 'Sua semana' }),
+        el('span', { class: 'ss-selo', title: dica }, ['🔥 ', el('strong', { text: qtdDias(sq) }), sq === 1 ? ' seguido' : ' seguidos', dica ? ' · ' + (pat.pausa ? 'em pausa' : 'estude hoje') : '']),
+        el('span', { class: 'ss-selo' }, ['🏆 recorde ', el('strong', { text: qtdDias(pat.melhorSequencia) })])
+      ]),
+      el('div', { class: 'ss-corpo' }, [
+        el('div', { class: 'ss-col' }, [fDes, fTempo, fEtapas]),
+        el('div', { class: 'ss-barras' }, [lEdital, el('div', { class: 'ss-div' }), lSemana])
+      ])
+    ]);
+  }
+
+  // Comparação com a semana passada (mesmos dias), no cabeçalho de Próximas metas.
+  function comparacaoSemana() {
+    var hoje = UI.hoje(), seg = inicioSemana(hoje);
+    var agora = resumoPeriodo(seg, hoje), antes = resumoPeriodo(UI.somarDias(seg, -7), UI.somarDias(hoje, -7));
+    function pct1(v) { return UI.fmtPct(Math.round(v * 10) / 10); }
+    function sinal(v) { return v > 0 ? '+' : v < 0 ? '−' : ''; }
+    var difA = agora.feitas && antes.feitas ? Math.round((agora.pct - antes.pct) * 10) / 10 : null;
+    var difS = agora.segundos - antes.segundos, difQ = agora.feitas - antes.feitas;
+    function item(rot, v, dif, txt) {
+      return el('div', { class: 'cs-item' }, [el('span', { class: 'cs-rot', text: rot }), el('span', { class: 'cs-v' }, [el('strong', { text: v }), dif == null ? null : el('span', { class: classeDiferenca(dif), text: dif ? txt : 'igual' })])]);
+    }
+    return el('div', { class: 'comparar-semana', title: 'Desta semana até hoje, contra os mesmos dias da semana passada' }, [
+      el('div', { class: 'cs-titulo' }, [el('span', { text: 'Vs. semana passada' }), el('span', { text: textoPeriodoComparado(UI.diasEntre(seg, hoje) + 1).replace('Semana inteira, de segunda a domingo', 'segunda a domingo') })]),
+      item('Acerto', agora.feitas ? pct1(agora.pct) : '—', difA, difA == null ? '' : sinal(difA) + UI.fmtPct(Math.abs(difA)).replace('%', '') + ' p.p.'),
+      item('Horas', fmtHoras(agora.segundos), difS, sinal(difS) + fmtHoras(Math.abs(difS))),
+      item('Questões', UI.fmtNum(agora.feitas), difQ, sinal(difQ) + UI.fmtNum(Math.abs(difQ)))
     ]);
   }
 
@@ -2615,7 +2715,7 @@ var Dashboard = (function () {
   return {
     render: render,
     mostrarAjusteCiclo: mostrarAjusteCiclo,
-    linhaTopo: linhaTopo, indicadores: indicadores, cartaoProxima: cartaoProxima, painelCiclo: painelCiclo,
+    linhaTopo: linhaTopo, indicadores: indicadores, caixaSemana: caixaSemana, comparacaoSemana: comparacaoSemana, cartaoProxima: cartaoProxima, painelCiclo: painelCiclo,
     detalheCiclo: detalheCiclo, textoEtapa: textoEtapa, fotoPerfil: fotoPerfil, editarPerfil: editarPerfil, fmtHoras: fmtHoras
   };
 })();

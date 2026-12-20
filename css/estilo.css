@@ -2959,3 +2959,63 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .ls-com-pe .data-fraca { margin-left: auto; }
 .ls-mini.perigo { color: var(--vermelho); }
 @media (max-width: 560px) { .ls-com-barra { position: static; } .ls-com-doc { padding: 12px; } }
+
+/* ---------- Página Metas: box "Sua semana" (dez/2026) ---------- */
+.sua-semana { padding: 0 0 18px; overflow: hidden; margin-bottom: 20px; }
+.ss-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 18px; background: linear-gradient(90deg, var(--azul), #3d5bd9); color: #fff; }
+.ss-titulo { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; margin-right: auto; }
+.ss-selo { font-size: 12.5px; font-weight: 600; padding: 3px 11px; border-radius: 99px; background: rgba(255, 255, 255, .16); white-space: nowrap; } .ss-selo strong { font-weight: 800; }
+.ss-corpo { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 12px 18px 0; }
+.ss-col { display: flex; flex-direction: column; gap: 8px; }
+.ss-faixa { --c: var(--azul); --cc: var(--azul-claro); --ct: var(--azul-escuro); display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 12px; border: 1px solid var(--borda); border-left: 4px solid var(--c); background: var(--superficie-2); transition: border-color .15s, box-shadow .15s, background .15s; }
+.ss-verde { --c: var(--verde); --cc: var(--verde-claro); --ct: var(--verde-texto); } .ss-roxo { --c: var(--roxo); --cc: var(--roxo-claro); --ct: var(--roxo-texto); }
+.ss-ic { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--cc); color: var(--ct); } .ss-ic .icone { width: 16px; height: 16px; }
+.ss-txt { flex: 1; min-width: 0; }
+.ss-rot { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--texto); }
+.ss-sub { font-size: 12px; color: var(--texto-3); } .ss-sub strong { color: var(--texto); }
+.ss-num { font-size: 21px; font-weight: 700; white-space: nowrap; }
+.ss-faixa.clicavel { cursor: pointer; } .ss-faixa.clicavel .ss-num::after { content: ' ›'; color: var(--roxo-texto); font-size: 16px; }
+.ss-faixa.clicavel:hover, .ss-faixa.clicavel:focus-visible { border-color: var(--roxo-borda); border-left-color: var(--c); background: var(--superficie); box-shadow: 0 4px 14px rgba(91, 95, 199, .18); }
+.ss-barras { display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 14px 22px; border: 1px solid var(--borda); border-radius: 12px; }
+.ss-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px 16px; border-radius: 8px; }
+.ss-linha.clicavel { cursor: pointer; } .ss-linha.clicavel:hover .ss-rot { color: var(--azul-escuro); text-decoration: underline; }
+.ss-tt { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; min-width: 0; } .ss-linha .ss-rot { font-size: 11.5px; } .ss-linha .ss-sub { font-size: 12.5px; }
+.ss-val { font-size: 20px; font-weight: 700; line-height: 1.1; color: var(--azul-escuro); white-space: nowrap; }
+.ss-linha .ss-trilho { grid-column: 1 / -1; height: 14px; }
+.ss-linha .botao-engrenagem, .ss-linha .btn-engrenagem { width: 22px; height: 22px; padding: 0; }
+.ss-trilho { height: 12px; border-radius: 99px; background: var(--superficie-3); overflow: hidden; } .ss-trilho i { display: block; height: 100%; border-radius: 99px; background: var(--azul); } .ss-trilho.completa i { background: var(--verde); }
+.ss-dir { grid-column: 1 / -1; text-align: right; font-size: 12.5px; color: var(--texto-3); margin-top: -1px; } .ss-dir strong { color: var(--texto); }
+.ss-div { height: 1px; background: var(--borda); }
+@media (max-width: 1100px) { .ss-corpo { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .ss-barras { padding: 12px 14px; } .ss-corpo { padding: 12px 12px 0; } .sua-semana { padding-bottom: 12px; } }
+/* Próximas metas: comparação com a semana passada no cabeçalho */
+.painel-proximas > .grafico-topo { align-items: center; }
+.comparar-semana { display: flex; align-items: stretch; gap: 16px; padding: 8px 16px; border: 1px solid var(--borda); border-radius: 12px; }
+.comparar-semana > div + div { border-left: 1px solid var(--borda); padding-left: 16px; }
+.cs-titulo { display: flex; flex-direction: column; justify-content: center; font-size: 12px; color: var(--texto-3); }
+.cs-item { display: flex; flex-direction: column; gap: 1px; } .cs-rot { font-size: 12px; color: var(--texto-3); }
+.cs-v { display: flex; align-items: baseline; gap: 6px; } .cs-v strong { font-size: 19px; }
+@media (max-width: 700px) { .comparar-semana { flex-wrap: wrap; gap: 8px 12px; } .cs-titulo { flex-basis: 100%; flex-direction: row; gap: 6px; } .comparar-semana > div + div { border: 0; padding-left: 0; } .comparar-semana > .cs-item + .cs-item { border-left: 1px solid var(--borda); padding-left: 12px; } }
+/* Ciclo sem o quadro "Ciclo completo" (o total fica na linha da volta); a meta atual fica mais larga */
+.ciclo-modos.dois { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1101px) { .grade-topo { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); } }
+/* Lateral: título centralizado e perfil com a foto grande no centro */
+.lateral-marca { position: relative; justify-content: center; } .lateral-marca-texto { flex: 1; text-align: center; }
+.lateral-marca .btn-recolher { position: absolute; right: 0; top: -2px; width: 26px; height: 26px; }
+.lateral-perfil { align-items: center; text-align: center; gap: 6px; padding: 6px 4px 4px; border: 0; background: none; }
+.lateral-perfil:hover { border: 0; } .lateral-perfil:hover .perfil-foto { box-shadow: 0 0 0 3px var(--superficie), 0 0 0 5px var(--azul), 0 8px 22px rgba(60, 70, 200, .35); }
+.lateral-perfil .perfil-foto { width: 104px; height: 104px; border-width: 3px; box-shadow: 0 0 0 2px var(--azul), 0 8px 22px rgba(60, 70, 200, .25); transition: box-shadow .15s; }
+.lateral-perfil .perfil-inicial { display: grid; place-items: center; font-size: 34px; }
+.lateral-perfil .lateral-nome { font-size: 16px; font-weight: 800; margin-top: 6px; max-width: 100%; }
+.lateral-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 2px; }
+.lateral-perfil .lateral-patente { padding: 3px 10px 3px 4px; border-radius: 99px; background: var(--amarelo-claro); color: var(--amarelo-texto); min-width: 0; } .lateral-patente > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lateral-perfil .lateral-xp { white-space: nowrap; color: var(--texto-3); } .lateral-xp strong { color: var(--texto); }
+.lateral-perfil .barra { width: 100%; } .lateral-perfil .barra > * { background: var(--amarelo); }
+.lateral-falta { align-self: flex-start; font-size: 12px; color: var(--texto-3); text-align: left; }
+.lateral-perfil.risco .perfil-foto { box-shadow: 0 0 0 2px var(--vermelho); }
+@media (min-width: 901px) {
+  .lateral-mini .lateral-marca .btn-recolher { position: static; }
+  .lateral-mini .lateral-linha, .lateral-mini .lateral-falta { display: none; }
+  .lateral-mini .lateral-perfil .perfil-foto { width: 44px; height: 44px; }
+  .lateral-mini .lateral-perfil .perfil-inicial { font-size: 17px; }
+}

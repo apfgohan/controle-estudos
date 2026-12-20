@@ -54,15 +54,15 @@ var App = (function () {
     var r = Patentes.calcular();
     caixa.innerHTML = '';
     caixa.appendChild(el('button', { type: 'button', class: 'lateral-perfil' + (r.risco ? ' risco' : ''), title: 'Ver minha patente', onclick: Patentes.abrir }, [
-      el('span', { class: 'lateral-perfil-topo' }, [
-        Dashboard.fotoPerfil(p),
-        el('span', { class: 'lateral-perfil-texto' }, [
-          el('strong', { class: 'lateral-nome', text: p.nome || 'Meu perfil' }),
-          el('span', { class: 'lateral-patente' }, [Patentes.insignia(r.indice, 'mini'), el('span', { text: r.patente.nome })])
-        ])
+      // Foto grande no centro; embaixo o nome, a patente com o XP e a barra até a próxima patente.
+      Dashboard.fotoPerfil(p),
+      el('strong', { class: 'lateral-nome', text: p.nome || 'Meu perfil' }),
+      el('span', { class: 'lateral-linha' }, [
+        el('span', { class: 'lateral-patente' }, [Patentes.insignia(r.indice, 'mini'), el('span', { text: r.patente.nome })]),
+        el('span', { class: 'lateral-xp' }, [el('strong', { text: UI.fmtNum(r.xp) }), ' XP', r.xpHoje > 0 ? el('span', { class: 'xp-hoje', text: ' +' + UI.fmtNum(r.xpHoje) }) : null])
       ]),
       UI.barra(r.pct),
-      el('span', { class: 'lateral-xp' }, [UI.fmtNum(r.xp) + ' XP', r.xpHoje > 0 ? el('span', { class: 'xp-hoje', text: ' · +' + UI.fmtNum(r.xpHoje) + ' hoje' }) : null])
+      el('span', { class: 'lateral-falta', text: Patentes.textoProxima(r) })
     ]));
   }
   function fecharMenu() { document.body.classList.remove('menu-aberto'); }
