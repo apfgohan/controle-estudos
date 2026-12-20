@@ -41,6 +41,7 @@ var UI = (function () {
     nota: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     voltar: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="11 6 5 12 11 18"/>',
     play: '<polygon points="7 4 19 12 7 20 7 4" fill="currentColor"/>',
+    pausa: '<line x1="8" y1="5" x2="8" y2="19" stroke-width="4"/><line x1="16" y1="5" x2="16" y2="19" stroke-width="4"/>',
     externo: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
     abrir: '<polyline points="6 9 12 15 18 9"/>',
     caderno: '<rect x="4" y="3" width="14" height="18" rx="2"/><line x1="8" y1="8" x2="14" y2="8"/><line x1="8" y1="12" x2="14" y2="12"/><path d="M18 7h2v10h-2"/>',

@@ -266,16 +266,16 @@ var Dashboard = (function () {
       : UI.fmtNum(total) + (a.unidade === 'paginas' ? (total === 1 ? ' página' : ' páginas') : ' aulas');
     if (!total && a.segundos) titulo = 'Esta meta';
     var tempo = el('strong', { class: 'qm-tempo', 'data-disc': d.id, 'data-base': a.segundos });
-    // Assuntos numerados, em duas colunas. Até 3 linhas cabem inteiros (e o cronômetro ocupa a folga da box);
-    // com mais, a lista usa o espaço livre e rola dentro dela.
-    var ass = a.assuntos, linhas = Math.ceil(ass.length / 2);
-    var listaAss = !ass.length ? null : el('div', { class: 'qm-lista' }, [
+    // Assuntos numerados, em duas colunas. Na box da meta atual a lista tem sempre a altura de 2 linhas e rola: a
+    // quantidade de assuntos não muda o tamanho da box. Um só fica na mesma linha do título.
+    var ass = a.assuntos;
+    var listaAss = !ass.length ? null : el('div', { class: 'qm-lista' + (ass.length === 1 ? ' um' : '') }, [
       el('div', { class: 'qm-lista-titulo', text: 'Assuntos' + (ass.length > 1 ? ' · ' + ass.length : '') }),
-      el('ol', { class: 'qm-assuntos' + (ass.length === 1 ? ' um' : ''), tabindex: linhas > 3 ? '0' : null }, ass.map(function (n, k) {
+      el('ol', { class: 'qm-assuntos', tabindex: cron && ass.length > 2 ? '0' : null }, ass.map(function (n, k) {
         return el('li', { class: n.sub ? 'sub' : '', title: n.nome }, [ass.length > 1 ? el('span', { class: 'qm-num', text: String(k + 1).padStart(2, '0') }) : null, el('span', { text: n.nome })]);
       }))
     ]);
-    var no = el('div', { class: 'qm' + (linhas > 3 ? ' cheia' : '') }, [
+    var no = el('div', { class: 'qm' }, [
       grade,
       el('div', { class: 'qm-numeros' }, [
         el('span', { class: 'qm-partes' }, [el('strong', { class: 'qm-titulo', text: titulo }), total ? partes : null,
@@ -305,23 +305,18 @@ var Dashboard = (function () {
         var c = Sessao.cronometro(), desta = !!(c && c.daMeta && c.disciplinaId === d.id), botoes;
         no.className = 'qc' + (c ? c.rodando ? ' rodando' : ' pausado' : '');
         if (!c) {
-          var iniciar = UI.botao('Iniciar cronômetro', function () { if (opMeta) Sessao.iniciarCronometro(Object.assign({}, opMeta)); }, 'btn-contorno', 'play');
+          var iniciar = UI.botao('Iniciar cronômetro', function () { if (opMeta) Sessao.iniciarCronometro(Object.assign({}, opMeta)); }, 'btn-primario', 'play');
           if (!opMeta) { iniciar.disabled = true; iniciar.title = semMeta; }
           botoes = [iniciar];
         } else {
-          botoes = [c.rodando ? UI.botao('Pausar', Sessao.pausarCronometro, 'btn-secundario') : UI.botao('Retomar', Sessao.retomarCronometro, 'btn-primario', 'play'),
-            UI.botao('Finalizar e lançar', Sessao.finalizarCronometro, c.rodando ? 'btn-primario' : 'btn-secundario')];
+          botoes = [c.rodando ? UI.botao('Pausar', Sessao.pausarCronometro, 'btn-primario', 'pausa') : UI.botao('Retomar', Sessao.retomarCronometro, 'btn-primario', 'play'),
+            UI.botao('Finalizar e lançar', Sessao.finalizarCronometro, 'btn-secundario')];
         }
         no.innerHTML = '';
-        no.appendChild(el('div', { class: 'qc-info' }, [
-          el('div', { class: 'qc-rotulo', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, ['Tempo gasto nesta meta ', tempo]),
-          el('div', { class: 'qc-linha' }, [
-            el('span', { class: 'qc-relogio', text: UI.fmtDuracao(c ? c.segundos : 0) }),
-            c && !c.rodando ? el('span', { class: 'qc-estado', text: 'Pausado' }) : null,
-            c && !desta ? el('span', { class: 'qc-outro', text: 'contando: ' + c.nome }) : null
-          ])
-        ]));
+        no.appendChild(el('div', { class: 'qc-estado', text: (!c ? 'Cronômetro parado' : c.rodando ? 'Contando' : 'Pausado') + (c && !desta ? ': ' + c.nome : '') }));
+        no.appendChild(el('div', { class: 'qc-relogio', text: UI.fmtDuracao(c ? c.segundos : 0) }));
         no.appendChild(el('div', { class: 'qc-acoes' }, botoes));
+        no.appendChild(el('div', { class: 'qc-rotulo', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, ['Tempo gasto nesta meta ', tempo]));
         tempoDaMeta(tempo);
       };
       no.desenhar();
@@ -360,7 +355,6 @@ var Dashboard = (function () {
         el('span', { class: 'data-fraca', text: (c.posicaoAtual + 1) + 'º de ' + c.itens.length + ' no ciclo · volta ' + ((c.voltas || 0) + 1) })
       ]),
       el('div', { class: 'proxima-nome' }, [
-        el('span', { class: 'proxima-cor', style: { background: d.cor } }),
         el('h2', { class: 'materia-clicavel', text: d.nome, tabindex: '0', role: 'button', title: 'Ver o processo desta matéria',
           onclick: function () { verProcesso(d); },
           onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verProcesso(d); } } }),
@@ -544,7 +538,7 @@ var Dashboard = (function () {
     return comMeta(op, d, el('div', { class: 'recomendacao rc-compacta rec-' + corEtapa(atual) }, [
       el('div', { class: 'rc-cab' }, [
         el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
-        acao, cadTopo ? botaoTec(cadTopo) : null
+        acao, cadTopo ? botaoTec(cadTopo, true) : null
       ]),
       ankiAntes ? recAnki(d, atual, op) : null,
       resumoAviso,
@@ -766,8 +760,8 @@ var Dashboard = (function () {
 
   // Recomendação do Modo Revisão, enxuta: título com a pílula do andamento, o "?" com a explicação (abre ao clicar),
   // os cadernos em cartõezinhos lado a lado e uma linha só com o "Em seguida" e a volta.
-  function botaoTec(c) {
-    if (c.link) return el('a', { class: 'rc-tec', href: c.link, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir "' + c.nome + '" no TEC' }, [UI.icone('externo'), 'TEC']);
+  function botaoTec(c, inteiro) {
+    if (c.link) return el('a', { class: 'rc-tec', href: c.link, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir "' + c.nome + '" no TEC' }, [UI.icone('externo'), inteiro ? 'Abrir no TEC' : 'TEC']);
     return el('button', { type: 'button', class: 'rc-tec', title: 'Colar o link do caderno "' + c.nome + '"', onclick: function () { colarLink(c); } }, [UI.icone('link'), 'Colar link']);
   }
   function botaoResumo(d) { return el('a', { class: 'rc-tec', href: '#/resumos/' + d.id, title: 'Abrir o resumo de ' + d.nome }, [UI.icone('livro'), 'Resumo']); }
@@ -795,7 +789,7 @@ var Dashboard = (function () {
         detalhe.push(el('p', { class: 'data-fraca' }, ['Informe o total de questões de ' + cs.filter(function (c) { return !c.totalQuestoes; }).map(function (c) { return '"' + c.nome + '"'; }).join(', ') + ' ', linkQuestoes(d, 'em Questões'), '.']));
       } else {
         var falta = plano.minimoSimulado - plano.somaSimulado;
-        if (cs.length === 1) botoes.push(botaoTec(cs[0]));
+        if (cs.length === 1) botoes.push(botaoTec(cs[0], true));
         else detalhe.push(el('div', { class: 'rc-grade' }, cs.map(function (c) {
           var f = plano.feitasDe(c), t = Dados.tipoSimulado(c.tipoSimulado);
           return cartaoRec(c.nome, (porProva ? '' : t ? t[1] + ' · ' : '') + c.totalQuestoes + ' questões',

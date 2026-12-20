@@ -468,32 +468,52 @@ h1, h2, p { margin: 0; }
 .qm-numeros { font-size: 13.5px; color: var(--texto-3); }
 .qm-partes { display: flex; gap: 14px; flex-wrap: wrap; }
 .qm-certas { color: var(--verde-texto); } .qm-erradas { color: var(--vermelho); } .qm-lidas { color: var(--azul-escuro); }
-/* Assuntos da meta: lista numerada em duas colunas */
-.qm-lista { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
-.qm-lista-titulo { font-size: 13px; font-weight: 700; color: var(--texto-2); }
-.qm-assuntos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 4px; }
-.qm-assuntos.um { grid-template-columns: 1fr; }
-.qm-assuntos li { display: flex; gap: 8px; padding: 6px 10px; border-radius: 7px; background: var(--superficie-2); color: var(--texto); font-size: 13px; line-height: 1.35; }
-.qm-assuntos li.sub { color: var(--texto-2); }
-.qm-num { font-size: 11px; color: var(--texto-3); padding-top: 2px; font-variant-numeric: tabular-nums; }
-/* Cronômetro na box da meta atual (o mesmo do topo) */
-.qc { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 10px 16px; border-radius: 10px; background: var(--superficie-2); border: 1px solid var(--borda); }
-.qc.rodando { background: var(--azul-claro); border-color: var(--azul-borda); }
-.qc.pausado { background: var(--amarelo-claro); border-color: var(--amarelo-borda); }
-.qc-rotulo { font-size: 13px; color: var(--texto-2); } .qc-rotulo strong { color: var(--texto); }
-.qc-linha { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
-.qc-relogio { font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
-.qc-estado { font-size: 12px; font-weight: 800; color: var(--amarelo-texto); } .qc-outro { font-size: 13px; color: var(--texto-2); }
-.qc-acoes { display: flex; gap: 8px; flex-wrap: wrap; } .qc-acoes .btn { padding: 8px 14px; font-size: 14px; }
-/* Lado a lado com o ciclo: a box tem a altura dele. Poucos assuntos → o cronômetro ocupa a folga; muitos → a lista rola. */
+/* Assuntos da meta: lista numerada em duas colunas, só com linhas finas */
+.qm-lista { display: flex; flex-direction: column; gap: 2px; }
+.qm-lista.um { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 14px; }
+.qm-lista-titulo { font-size: 12.5px; font-weight: 600; color: var(--texto-3); }
+.qm-assuntos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 0 28px; }
+.qm-assuntos li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--borda); color: var(--texto); font-size: 13.5px; line-height: 20px; }
+.qm-lista.um .qm-assuntos { display: block; text-align: right; }
+.qm-lista.um li { padding: 0; border: 0; font-weight: 600; }
+.qm-num { font-size: 11.5px; line-height: 1; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+.proxima .qm-lista:not(.um) .qm-assuntos { height: 66px; overflow-y: auto; }
+/* Cronômetro na box da meta atual (o mesmo do topo): relógio no centro, entre duas linhas finas */
+.qc { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 9px 0; margin: 0; border: solid var(--borda); border-width: 1px 0; text-align: center; }
+.qc-estado { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--texto-2); }
+.qc-estado::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--borda-forte); }
+.qc.pausado .qc-estado::before { background: var(--amarelo); }
+.qc.rodando .qc-estado::before { background: var(--verde); box-shadow: 0 0 0 4px var(--verde-claro); }
+.qc-relogio { font-size: 56px; font-weight: 300; line-height: 1; letter-spacing: -.02em; color: var(--texto); font-variant-numeric: tabular-nums; }
+.qc-acoes { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 3px; } .qc-acoes .btn { padding: 8px 18px; font-size: 14px; }
+.qc-rotulo { font-size: 12.5px; color: var(--texto-3); } .qc-rotulo strong { color: var(--texto); }
+/* Visual limpo da box: cor só na tarefa do momento (fundo claro + traço), no modo e nas etapas */
+.proxima .rotulo-secao { font-size: 12.5px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--texto-3); }
+.proxima .proxima-topo .data-fraca { font-size: 12.5px; }
+.proxima .proxima-nome h2 { font-size: 27px; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; }
+.proxima .selo-modo.selo-modo { padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 600; letter-spacing: 0; }
+.proxima .rz-rotulo { color: var(--texto-2); font-weight: 500; } .proxima .rz-rotulo.pendente { color: var(--vermelho); font-weight: 600; }
+.proxima .rz-nums { gap: 5px; }
+.proxima .rz-n { min-width: 25px; height: 25px; border-radius: 13px; font-size: 11.5px; }
+.proxima .rz-n.ok { background: var(--verde-claro); border-color: var(--verde-claro); color: var(--verde-texto); }
+.proxima .rz-n.no { background: var(--vermelho-claro); border-color: var(--vermelho-claro); color: var(--vermelho); }
+.proxima > .recomendacao { --traco: var(--tipo-texto); padding: 13px 16px 13px 20px; border-left: 0; border-radius: 12px; box-shadow: inset 4px 0 0 var(--traco); }
+.proxima > .recomendacao.rec-questoes { --traco: var(--verde); } .proxima > .recomendacao.rec-simulado { --traco: #7c5cc4; }
+.proxima > .recomendacao.rec-teoria { --traco: var(--azul); } .proxima > .recomendacao.rec-favoritas { --traco: var(--amarelo); }
+.proxima .rc-tec { padding: 6px 12px; border-radius: 9px; border-color: var(--borda); background: var(--superficie); font-size: 13px; font-weight: 600; }
+.proxima .rc-cartao .rc-tec { padding: 3px 9px; border-radius: 7px; font-size: 12.5px; }
+.proxima .rec-depois-rotulo { font-size: inherit; font-weight: 400; text-transform: none; letter-spacing: 0; color: inherit; } .proxima .rec-depois-rotulo::after { content: ':'; }
+/* A sobra da box (lado a lado com o ciclo) fica em volta do relógio */
 .proxima > .qm { flex: 1 1 auto; }
-.proxima > .qm:not(.cheia) > .qc { flex: 1 1 auto; max-height: 170px; }
+.proxima > .qm > .qc { flex: 1 1 auto; }
 @media (min-width: 1101px) {
-  .proxima > .qm.cheia > .qm-lista { flex: 1 1 0px; min-height: 130px; }
-  .proxima > .qm.cheia .qm-assuntos { overflow-y: auto; min-height: 0; }
+  .proxima:not(.vazia) { min-height: 680px; padding: 21px 26px; }
   .coluna-lateral > .painel-ciclo > .ciclo-lista { flex: 1 1 0px; min-height: 380px; max-height: none; }
 }
-@media (max-width: 700px) { .qm-grade { grid-template-columns: repeat(var(--qm-col-cel), minmax(0, 1fr)); } .rz { margin-left: 0; } .qm-assuntos { grid-template-columns: 1fr; } .qc-acoes .btn { flex: 1; } }
+@media (max-width: 700px) {
+  .qm-grade { grid-template-columns: repeat(var(--qm-col-cel), minmax(0, 1fr)); } .rz { margin-left: 0; } .qm-assuntos { grid-template-columns: 1fr; }
+  .proxima .qm-lista:not(.um) .qm-assuntos { height: auto; max-height: 132px; }
+}
 .proxima-acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .proxima-acoes .btn { padding: 8px 14px; font-size: 14px; }
 .proxima-links { margin-left: auto; font-size: 14px; color: var(--texto-3); }
@@ -2172,16 +2192,19 @@ a.rec-caderno:hover { text-decoration: underline; }
 .coluna-lateral > .painel-ciclo { height: 100%; }
 .proxima .proxima-acoes { margin-top: auto; }
 .proxima-andamento { margin: 0; }
-/* Etapas em faixa fina: cor = tipo; cheia = feita; a da vez em destaque */
+/* Etapas numa linha com pontos: verde = feita; a da vez, na cor do tipo */
 .proxima-andamento .processo-grupo-topo { display: none; }
-.proxima-andamento .processo-etapas { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px 5px; }
-.proxima-andamento .etapa, .proxima-andamento .etapa.feita, .proxima-andamento .etapa.atual { padding: 4px 0 0; gap: 0; border: 0; border-top: 4px solid var(--superficie-3); border-radius: 0; background: none; font-size: 11px; line-height: 1.35; }
-.proxima-andamento .etapa.feita { border-top-color: var(--verde); } .proxima-andamento .etapa.atual { border-top-color: var(--tipo-texto); }
-.proxima-andamento .etapa:not(.atual) .etapa-nome { color: var(--texto-2); }
-.proxima-andamento .etapa-nome { font-size: 12px; }
-.proxima-andamento .etapa-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxima-andamento .processo-etapas { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px 0; }
+.proxima-andamento .etapa, .proxima-andamento .etapa.feita, .proxima-andamento .etapa.atual { position: relative; align-items: center; padding: 17px 4px 0; gap: 0; border: 0; border-radius: 0; background: none; font-size: 11px; line-height: 1.35; text-align: center; }
+.proxima-andamento .etapa::before { content: ''; position: absolute; z-index: 1; top: 3px; left: calc(50% - 5px); width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--borda-forte); background: var(--superficie); box-shadow: 0 0 0 5px var(--superficie); }
+.proxima-andamento .etapa::after { content: ''; position: absolute; top: 7.5px; left: 0; right: 0; height: 1px; background: var(--borda-forte); }
+.proxima-andamento .etapa:first-child::after { left: 50%; } .proxima-andamento .etapa:last-child::after { right: 50%; }
+.proxima-andamento .etapa.feita::before { border-color: var(--verde); background: var(--verde); }
+.proxima-andamento .etapa.atual::before { border-color: var(--tipo-texto); background: var(--tipo-texto); box-shadow: 0 0 0 3px var(--tipo-borda), 0 0 0 7px var(--superficie); }
+.proxima-andamento .etapa-nome { font-size: 12px; font-weight: 500; color: var(--texto-2); } .proxima-andamento .etapa-nome .icone { display: none; }
+.proxima-andamento .etapa.atual .etapa-nome { font-weight: 700; color: var(--texto); }
+.proxima-andamento .etapa-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proxima-andamento .etapa-agora { display: none; }
-
 /* Matérias agrupadas (Teoria, Resumos, Questões): finalizadas, em andamento e não começadas */
 .grupo-disciplinas { margin-bottom: 22px; }
 .grupo-disciplinas-titulo { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-2); }
