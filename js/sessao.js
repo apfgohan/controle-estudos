@@ -818,6 +818,12 @@ var Sessao = (function () {
     UI.aviso('Cronômetro iniciado. Clique em "Finalizar" no topo quando terminar.');
   }
 
+  // Segundos do cronômetro, se ele for o da meta desta matéria (ainda não lançado).
+  function segundosDaMeta(disciplinaId) {
+    var x = cron && cron.contexto;
+    return x && x.daMeta && x.disciplinaId === disciplinaId ? segundosCron() : 0;
+  }
+
   // Para a aba Anki: o cronômetro da meta está na fase dos 10 min de Anki antes das questões?
   function estadoAnki() {
     var ativo = !!(cron && cron.contexto && cron.contexto.ankiAntes);
@@ -826,7 +832,7 @@ var Sessao = (function () {
   }
 
   return {
-    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki,
+    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki, segundosDaMeta: segundosDaMeta,
     descrever: descrever, seloTipo: seloTipo, confirmarExclusao: confirmarExclusao
   };
 })();

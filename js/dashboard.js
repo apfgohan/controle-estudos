@@ -237,6 +237,53 @@ var Dashboard = (function () {
     ]);
   }
 
+  // Quadro da meta: um quadradinho por questão (certas, erradas e as que faltam), o tempo já gasto e os assuntos.
+  // Na teoria, os quadradinhos são as páginas do PDF (ou as aulas, sem páginas informadas).
+  function quadroMeta(d) {
+    var a = Dados.andamentoMeta(d.id), questoes = a.unidade === 'questoes';
+    var total = Math.max(a.qtd, a.feitas), resta = Math.max(0, a.qtd - a.feitas), boas = questoes ? a.certas : a.feitas, grade = null, partes = [];
+    function cont(n, um, varios, classe) { return el('span', { class: classe }, [el('strong', { text: UI.fmtNum(n) }), ' ' + (n === 1 ? um : varios)]); }
+    var classeBoa = questoes ? 'certa' : 'lida';
+    if (total > 200) { // muitas: uma barra contínua, na mesma proporção
+      grade = el('div', { class: 'qm-barra' }, [[boas, classeBoa], [questoes ? a.erradas : 0, 'errada']].map(function (x) { return el('i', { class: x[1], style: { width: x[0] / total * 100 + '%' } }); }));
+    } else if (total) {
+      // Linhas do mesmo tamanho (32 no celular = 2 de 16, e não 20 + 12).
+      var colunas = function (max) { return Math.ceil(total / Math.ceil(total / max)); };
+      grade = el('div', { class: 'qm-grade' + (total > 60 ? ' miuda' : '') });
+      grade.style.setProperty('--qm-col', colunas(total > 120 ? 50 : 40)); grade.style.setProperty('--qm-col-cel', colunas(total > 60 ? 25 : 20));
+      for (var i = 0; i < total; i++) grade.appendChild(el('i', { class: i < boas ? classeBoa : i < a.feitas ? 'errada' : '' }));
+    }
+    if (questoes) {
+      partes = [cont(a.certas, 'certa', 'certas', 'qm-certas'), cont(a.erradas, 'errada', 'erradas', 'qm-erradas')];
+      if (a.qtd) partes.push(cont(resta, 'restante', 'restantes'));
+    } else {
+      var pag = a.unidade === 'paginas';
+      partes = [cont(a.feitas, pag ? 'página lida' : 'aula concluída', pag ? 'páginas lidas' : 'aulas concluídas', 'qm-lidas'), cont(resta, 'restante', 'restantes')];
+    }
+    if (grade) { grade.setAttribute('role', 'img'); grade.setAttribute('aria-label', partes.map(function (x) { return x.textContent; }).join(', ')); }
+    var titulo = !total ? 'Esta meta' : questoes ? (a.qtd ? UI.fmtNum(a.qtd) + (a.qtd === 1 ? ' questão' : ' questões') + ' nesta meta' : 'Questões desta meta')
+      : UI.fmtNum(total) + (a.unidade === 'paginas' ? (total === 1 ? ' página' : ' páginas') : ' aulas') + ' nesta meta';
+    var tempo = el('strong', { class: 'qm-tempo', 'data-disc': d.id, 'data-base': a.segundos });
+    var MAX = 6, chips = el('div', { class: 'qm-assuntos' });
+    function desenharChips(todos) {
+      chips.innerHTML = '';
+      (todos ? a.assuntos : a.assuntos.slice(0, MAX)).forEach(function (n) { chips.appendChild(el('span', { class: 'qm-chip' + (n.sub ? ' sub' : ''), text: n.nome })); });
+      if (a.assuntos.length > MAX) chips.appendChild(el('button', { type: 'button', class: 'link', text: todos ? 'mostrar menos' : '+ ' + (a.assuntos.length - MAX) + ' assuntos', onclick: function () { desenharChips(!todos); } }));
+    }
+    desenharChips(false);
+    var no = el('div', { class: 'qm' }, [
+      el('div', { class: 'qm-topo' }, [el('span', { class: 'qm-titulo', text: titulo }), el('span', { class: 'qm-relogio', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, [UI.icone('relogio'), 'Tempo gasto ', tempo])]),
+      grade,
+      total ? el('div', { class: 'qm-numeros' }, [el('span', { class: 'qm-partes' }, partes), questoes && a.feitas ? el('span', null, [el('strong', { text: Math.round(a.certas / a.feitas * 100) + '%' }), ' de acerto']) : null]) : null,
+      a.assuntos.length ? chips : null
+    ]);
+    tempoDaMeta(tempo);
+    return no;
+  }
+  // Lançado + o cronômetro, se ele estiver contando a meta desta matéria.
+  function tempoDaMeta(n) { n.textContent = fmtHoras((Number(n.dataset.base) || 0) + Sessao.segundosDaMeta(n.dataset.disc)); }
+  setInterval(function () { document.querySelectorAll('.qm-tempo').forEach(tempoDaMeta); }, 1000);
+
   // ---------- Próxima matéria ----------
   function cartaoProxima() {
     var c = Dados.db.ciclo;
@@ -272,9 +319,9 @@ var Dashboard = (function () {
         el('h2', { class: 'materia-clicavel', text: d.nome, tabindex: '0', role: 'button', title: 'Ver o processo desta matéria',
           onclick: function () { verProcesso(d); },
           onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verProcesso(d); } } }),
-        seloModo(modo),
-        item.minutosPlanejados ? el('span', { class: 'pilula', text: 'Meta: ' + fmtMinutos(item.minutosPlanejados) }) : null
+        seloModo(modo)
       ]),
+      rec ? quadroMeta(d) : null,
       el('div', { class: 'proxima-metricas' }, [
         UI.metrica('Teoria', UI.fmtPct(p.pct) + ' (' + p.feitos + '/' + p.total + ')'),
         el('div', { class: 'metrica' }, [el('div', { class: 'metrica-rotulo', text: 'Acerto' }), el('div', { class: 'metrica-valor' }, q.feitas ? [UI.acerto(q.pct, q.feitas), ' · ' + UI.fmtNum(q.feitas)] : '—')]),
@@ -331,11 +378,6 @@ var Dashboard = (function () {
       : el('span', { class: 'rec-caderno', text: c.nome });
   }
 
-  function textoFaltam(feitas, qtd, alvo) {
-    var faltam = qtd - feitas;
-    return 'Faltam ' + faltam + (faltam === 1 ? ' questão' : ' questões') + ' ' + alvo + (feitas ? ' (' + feitas + ' de ' + qtd + ' feitas)' : '');
-  }
-
   function recomendacaoLeitura(d, plano) {
     var atual = plano.pendentes[0];
     var depois = plano.pendentes[1];
@@ -375,8 +417,7 @@ var Dashboard = (function () {
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
           el('div', { class: 'rec-bateria-linha' }, [linkCaderno(cf),
-            el('span', { class: 'rec-faltam', text: atual.qtd ? textoFaltam(atual.feitas, atual.qtd, 'deste caderno') : 'Ao lançar, informe quantas questões o caderno tem agora' })]),
-          atual.feitas && atual.qtd ? UI.barra(atual.feitas / atual.qtd * 100) : null,
+            atual.qtd ? null : el('span', { class: 'rec-faltam', text: 'Ao lançar, informe quantas questões o caderno tem agora' })]),
           el('p', { class: 'data-fraca', text: 'Antes de iniciar a teoria do ' + atual.bloco.nome + '.' })
         ]);
         acao = [
@@ -399,8 +440,7 @@ var Dashboard = (function () {
           el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), '.']);
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(ce), el('span', { class: 'rec-faltam', text: textoFaltam(atual.feitas, atual.qtd, 'de erros') })]),
-          atual.feitas ? UI.barra(atual.feitas / atual.qtd * 100) : null
+          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(ce)])
         ]);
         op = { tipo: 'questoes', cadernoIds: [ce.id] };
       }
@@ -445,10 +485,9 @@ var Dashboard = (function () {
       detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões do caderno "' + atual.caderno.nome + '" ',
         el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), ' para dividir as baterias.']);
     } else {
-      var b = atual.bateria, c = atual.caderno;
+      var c = atual.caderno;
       detalhe = el('div', { class: 'rec-bateria' }, [
-        el('div', { class: 'rec-bateria-linha' }, [linkCaderno(c), el('span', { class: 'rec-faltam', text: textoFaltam(b.feitas, b.qtd, 'desta bateria') })]),
-        b.feitas ? UI.barra(b.feitas / b.qtd * 100) : null
+        el('div', { class: 'rec-bateria-linha' }, [linkCaderno(c)])
       ]);
       op = { tipo: 'questoes', cadernoIds: [c.id] };
     }
@@ -1119,6 +1158,7 @@ var Dashboard = (function () {
       corpo = [
         el('div', { class: 'ciclo-detalhe-modo' }, [seloModo(modo),
           i > c.posicaoAtual ? el('span', { class: 'data-fraca', text: 'Recomendação de agora; pode mudar com os estudos lançados até chegar a vez desta matéria.' }) : null]),
+        modo.modo === 'revisao' || modo.plano.blocos ? quadroMeta(d) : null,
         recomendacao(d, modo) || el('p', { class: 'data-fraca', text: 'Sem recomendação: cadastre os blocos de teoria desta matéria.' }),
         anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : null
       ];

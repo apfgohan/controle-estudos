@@ -1289,6 +1289,7 @@ var Dados = (function () {
     });
     var acum = {}, hoje = UI.hoje(), concluidos = {}, contado = {};
     var est = { etapa: 'simulado', rodada: 1, somaSimulado: 0, metasFav: 0, fracosQuestoes: 0, fracosAssuntos: {}, fracosConcluidos: {}, fracosPorAssunto: {} };
+    var sessoesEtapa = []; // ids das sessões lançadas desde que a etapa atual começou
     var historico = []; // etapas já concluídas: { rodada, tipo, caderno?, questoes?, assuntos?, meta? }
     // Cadernos automáticos (pontos fracos, resumo) só para matéria que está de fato no Modo Revisão.
     var podeCriar = !mesclado && !simulando && modoDeEstudo(disciplinaId).modo === 'revisao';
@@ -1354,7 +1355,7 @@ var Dados = (function () {
     }
 
     sessoes.forEach(function (s) {
-      var etapaAntes = est.etapa;
+      var etapaAntes = est.etapa, voltaAntes = est.rodada;
       (s.cadernos || []).forEach(function (l) {
         var n = (l.acertos || 0) + (l.erros || 0);
         if (l.cadernoId) acum[l.cadernoId] = (acum[l.cadernoId] || 0) + n;
@@ -1368,6 +1369,7 @@ var Dados = (function () {
       });
       marcarSimulados();
       avancar(s);
+      if (est.etapa === etapaAntes && est.rodada === voltaAntes) sessoesEtapa.push(s.id); else sessoesEtapa = [];
     });
     avancar(null);
 
@@ -1431,7 +1433,7 @@ var Dados = (function () {
     if (est.etapa === 'fracos' ? trioAtual.length : fracos.length && est.etapa !== 'resumo') faltam.push({ tipo: 'fracos', trio: est.etapa === 'fracos' ? trioAtual : null });
     faltam.push({ tipo: 'resumo', caderno: cadResumo });
     return {
-      historico: historico, faltam: faltam,
+      historico: historico, faltam: faltam, sessoesEtapa: sessoesEtapa,
       etapa: est.etapa, rodada: est.rodada,
       sistemaSimulado: cfg.sistema, simuladosMeta: daMeta, simuladosMetaTotal: somaMeta, tipoSimulado: tipoDaVez,
       simulado: daMeta[0] || null, simuladoFeitas: daMeta[0] ? feitasDe(daMeta[0]) : 0, feitasDe: feitasDe,
@@ -1443,6 +1445,108 @@ var Dados = (function () {
       metaQuestoes: FRACOS_QUESTOES, metaAssuntos: metaAssuntos,
       trio: trioAtual // assuntos da meta de pontos fracos (etapa atual): { chave, nome, caminho, concluido, questoes, caderno, ... }
     };
+  }
+
+  // ---------- Andamento da meta atual (quadradinhos, tempo e assuntos) ----------
+  // { unidade, qtd (0 = total desconhecido), feitas, certas, erradas, segundos, assuntos: [{ nome, sub }] }. Tudo sai das sessões lançadas.
+  function andamentoMeta(disciplinaId) {
+    var m = modoDeEstudo(disciplinaId), r = { unidade: 'questoes', qtd: 0, feitas: 0, certas: 0, erradas: 0, segundos: 0, assuntos: [] };
+    function ordenadas() {
+      return db.sessoes.filter(function (s) { return s.disciplinaId === disciplinaId; }).sort(function (a, b) {
+        return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1);
+      });
+    }
+    function n(l) { return (Number(l.acertos) || 0) + (Number(l.erros) || 0); }
+    // Soma as linhas que são da meta. inicio/qtd: o pedaço do caderno (bateria); sessão que passa de uma bateria para
+    // outra é dividida na proporção. O tempo da sessão também é dividido pelas questões, quando ela tem outros cadernos.
+    function somar(ehDaMeta, inicio, qtd) {
+      var ate = 0, certas = 0, feitas = 0, seg = 0, fim = qtd ? inicio + qtd : Infinity;
+      ordenadas().forEach(function (s) {
+        var ls = s.cadernos || [], totalS = ls.reduce(function (x, l) { return x + n(l); }, 0);
+        ls.forEach(function (l) {
+          var q = n(l);
+          if (!q || !ehDaMeta(l, s)) return;
+          var dentro = Math.max(0, Math.min(ate + q, fim) - Math.max(ate, inicio));
+          ate += q;
+          certas += (Number(l.acertos) || 0) * dentro / q; feitas += dentro; seg += (Number(s.segundos) || 0) * dentro / totalS;
+        });
+      });
+      r.certas += Math.round(certas); r.feitas += feitas; r.erradas = r.feitas - r.certas; r.segundos += Math.round(seg);
+    }
+    function incluir(nome, sub) {
+      nome = String(nome || '').trim().replace(/\.\s*$/, '');
+      if (nome && !r.assuntos.some(function (a) { return a.nome === nome; })) r.assuntos.push({ nome: nome, sub: !!sub });
+    }
+    function doCaderno(c) { if (c) String(c.assunto || '').split(/\s*;\s*/).forEach(function (x) { incluir(x); }); }
+    // Os assuntos cadastrados na Teoria, sem os subtópicos do último nível de cada um: 1, 1.1, 1.2 → só o 1;
+    // 2, 2.1, 2.1.1, 2.2 → 2, 2.1 e 2.2. Bloco sem assuntos cadastrados: os nomes das aulas.
+    function dosBlocos(bs) {
+      var arv = arvoreIncidencia(disciplinaId), idsMeta = bs.map(function (b) { return b.id; }), deOutro = {};
+      blocosDe(disciplinaId).forEach(function (b) {
+        if (idsMeta.indexOf(b.id) < 0) topicosDe(b.id).forEach(function (t) { if (t.tec) deOutro[t.tec.chave] = true; });
+      });
+      function niveis(no) { return no.filhos.reduce(function (n, f) { return Math.max(n, 1 + niveis(f)); }, 0); }
+      function descer(no, prof, ultimo) {
+        incluir(no.nome, prof > 0);
+        if (prof + 1 < ultimo) no.filhos.forEach(function (f) { if (!deOutro[f.chave]) descer(f, prof + 1, ultimo); });
+      }
+      bs.forEach(function (b) {
+        var ts = topicosDe(b.id), chaves = ts.filter(function (t) { return t.tec; }).map(function (t) { return t.tec.chave; });
+        ts.forEach(function (t) {
+          // Subtópico cadastrado junto com o tópico dele: quem decide se ele aparece é o tópico.
+          if (t.tec && chaves.some(function (c) { return t.tec.chave.indexOf(c + ' > ') === 0; })) return;
+          var no = arv && t.tec && arv.nos[t.tec.chave];
+          if (no) descer(no, 0, niveis(no)); else incluir(t.nome);
+        });
+        // "Aula 02 - Balanço patrimonial" → "Balanço patrimonial"; nome genérico ("Aula 02") fica como está.
+        if (!ts.length) aulasDe(b.id).forEach(function (a) {
+          incluir(String(a.nome || '').replace(/^\s*aula\s*\d+\s*[-–—:.]\s*(?=\S)/i, '').replace(/(\S)\s*[-–—]\s*aula\s*\d+\s*\.?\s*$/i, '$1'));
+        });
+      });
+    }
+    if (m.modo === 'revisao') {
+      var p = planoRevisao(disciplinaId);
+      if (p.etapa === 'simulado') {
+        p.simuladosMeta.forEach(function (c) {
+          if (c.totalQuestoes) { r.qtd += c.totalQuestoes; somar(function (l) { return l.cadernoId === c.id; }, 0, c.totalQuestoes); }
+        });
+        if (p.simuladosMeta.length) incluir('Todos os assuntos');
+      } else if (p.etapa === 'fracos') {
+        var chaves = p.trio.map(function (a) { return a.chave; });
+        somar(function (l, s) { return !!l.assunto && chaves.indexOf(l.assunto.chave) >= 0 && p.sessoesEtapa.indexOf(s.id) >= 0; }, 0, 0);
+        p.trio.forEach(function (a) { incluir(a.nome); });
+      } else if (p.favoritas[p.etapa]) doCaderno(p.favoritas[p.etapa]); // cada sessão é 1 meta: começa sempre do zero
+      return r;
+    }
+
+    var it = m.plano && m.plano.pendentes[0];
+    if (!it) return r;
+    // As favoritadas antes de um bloco são dos blocos já estudados, não dele: vale o assunto do caderno.
+    if (it.tipo !== 'favoritas') dosBlocos(it.tipo === 'erros' ? it.par.blocos : it.blocos || (it.bloco ? [it.bloco] : []));
+    if (it.tipo === 'teoria') {
+      var ids = it.aulas.map(function (a) { return a.id; }), comPag = it.aulas.filter(totalPaginas);
+      if (comPag.length) {
+        r.unidade = 'paginas';
+        comPag.forEach(function (a) { var l = leituraAula(a); r.qtd += l.total; r.feitas += a.concluido ? l.total : l.lidas; });
+      } else if (it.aulas.length > 1) {
+        r.unidade = 'aulas'; r.qtd = it.aulas.length; r.feitas = it.aulas.filter(function (a) { return a.concluido; }).length;
+      }
+      db.sessoes.forEach(function (s) {
+        if (s.tipo !== 'teoria' || !(s.aulaIds || []).length) return;
+        var k = s.aulaIds.filter(function (id) { return ids.indexOf(id) >= 0; }).length;
+        r.segundos += Math.round((Number(s.segundos) || 0) * k / s.aulaIds.length);
+      });
+    } else if (it.tipo === 'pdf') {
+      r.qtd = it.parte === 'erradas' ? it.qtd : 0;
+      somar(function (l) { return !!l.pdf && l.pdf.chave === it.chave; }, 0, 0);
+    } else if (it.caderno) {
+      var ca = it.caderno, b = it.tipo === 'bateria' ? it.bateria : null;
+      if (!r.assuntos.length) doCaderno(ca);
+      r.qtd = b ? b.qtd || 0 : it.tipo === 'anotacoes' ? ca.totalQuestoes || 0 : it.qtd || 0;
+      if (b && !b.qtd) return r;
+      somar(function (l) { return l.cadernoId === ca.id && (it.tipo !== 'favoritas' || l.rodada === it.bloco.id); }, b ? b.ate - b.qtd : 0, r.qtd);
+    }
+    return r;
   }
 
   // Caderno do ponto fraco na pasta "Cadernos de Pontos Fracos" (um por assunto; criar = cria se ainda não existir).
@@ -2734,7 +2838,7 @@ var Dados = (function () {
     aulasDe: aulasDe, aula: aula, aulasHistoricas: aulasHistoricas, definirAulaConcluida: definirAulaConcluida, ultimoEstudoAula: ultimoEstudoAula, nomeAula: nomeAula,
     paginasPorMeta: paginasPorMeta, definirPaginasPorMeta: definirPaginasPorMeta, totalPaginas: totalPaginas, paginasLidas: paginasLidas,
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
-    questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
+    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
     topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
     TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, moverMaterial: moverMaterial, cursosUsados: cursosUsados,
     atualizarPerfil: atualizarPerfil, criarPausa: criarPausa, encerrarPausa: encerrarPausa,
