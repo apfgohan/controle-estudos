@@ -214,8 +214,41 @@ var Sessao = (function () {
     conferirAviso();
   }, 1000);
 
-  // ---------- Formulário ----------
-  // opcoes: { sessaoId, disciplinaId, tipo, aulaIds, topicoIds, cadernoIds, segundos, doCronometro, daMeta }
+  // ---------- Contagem do caderno aberto na caixa (ainda não lançada) ----------
+  // { cadernoId: { acertos, erros, lances: [1, 0, …] } }: fica neste aparelho até lançar; o formulário já vem preenchido com ela.
+  var CHAVE_PARCIAL = 'controle-estudos.parciais';
+  var parciais = {};
+  try { parciais = JSON.parse(localStorage.getItem(CHAVE_PARCIAL)) || {}; } catch (e) { parciais = {}; }
+  function guardarParciais() { try { localStorage.setItem(CHAVE_PARCIAL, JSON.stringify(parciais)); } catch (e) { /* segue só em memória */ } }
+  function parcial(id) { return parciais[id] || { acertos: 0, erros: 0, lances: [] }; }
+  function marcarParcial(id, ok) {
+    var p = parciais[id] || (parciais[id] = { acertos: 0, erros: 0, lances: [] });
+    if (ok) p.acertos++; else p.erros++;
+    p.lances.push(ok ? 1 : 0); guardarParciais();
+  }
+  function desfazerParcial(id) {
+    var p = parciais[id];
+    if (!p || !p.lances.length) return;
+    if (p.lances.pop()) p.acertos--; else p.erros--;
+    if (p.acertos + p.erros === 0) delete parciais[id];
+    guardarParciais();
+  }
+  function definirParcial(id, acertos, erros) {
+    if (acertos + erros > 0) parciais[id] = { acertos: acertos, erros: erros, lances: [] }; else delete parciais[id];
+    guardarParciais();
+  }
+  function limparParcial(id) { delete parciais[id]; guardarParciais(); }
+  // "Lançar" da caixa: pela meta, se o caderno é dela (com o tempo do cronômetro); senão, como estudo extra.
+  function lancarCaderno(cadernoId, disciplinaId, opMeta) {
+    function tem(x) { return !!x && x.disciplinaId === disciplinaId && ((x.cadernoIds || []).indexOf(cadernoId) >= 0 || x.tipo === 'revisao'); }
+    var ctx = cron && cron.contexto;
+    if (tem(ctx)) { finalizarCron(); return; }
+    var op = tem(opMeta) ? Object.assign({}, opMeta) : { disciplinaId: disciplinaId, tipo: 'questoes', cadernoIds: [cadernoId] };
+    if (cron && !ctx) { if (cron.inicio) pausarCron(); op.segundos = segundosCron(); op.doCronometro = true; } // cronômetro do topo, sem matéria
+    abrir(op);
+  }
+
+  // ---------- Formulário ----------  // opcoes: { sessaoId, disciplinaId, tipo, aulaIds, topicoIds, cadernoIds, segundos, doCronometro, daMeta }
   // daMeta: lançamento da meta do ciclo (matéria, tipo e cadernos ou tópicos ficam travados; só este avança o ciclo).
   function abrir(opcoes) {
     var op = opcoes || {};
@@ -255,6 +288,19 @@ var Sessao = (function () {
       if (c.assunto) est.assuntos[c.assunto.chave] = { nome: c.assunto.nome, acertos: c.acertos, erros: c.erros, finalizado: !!c.finalizado };
     });
     if (!est.linhas.length) est.linhas.push({ cadernoId: '', acertos: '', erros: '' });
+    // O que foi marcado com o caderno aberto na caixa já vem preenchido.
+    var usados = {};
+    if (!existente) {
+      est.linhas.forEach(function (l) {
+        var p = l.cadernoId && parcial(l.cadernoId);
+        if (p && p.acertos + p.erros) { l.acertos = p.acertos; l.erros = p.erros; usados[l.cadernoId] = ''; }
+      });
+      var planoP = est.tipo === 'revisao' && Dados.modoDeEstudo(est.disciplinaId).modo === 'revisao' ? Dados.planoRevisao(est.disciplinaId) : null;
+      if (planoP && planoP.etapa === 'fracos') planoP.trio.forEach(function (a) {
+        var p = a.caderno && parcial(a.caderno.id);
+        if (p && p.acertos + p.erros) { est.assuntos[a.chave] = { nome: a.nome, acertos: p.acertos, erros: p.erros, finalizado: false }; usados[a.caderno.id] = a.chave; }
+      });
+    }
 
     var data = el('input', { type: 'date', value: existente ? existente.data : UI.hoje(), max: UI.hoje() });
     var disciplina = el('select', { onchange: function () {
@@ -374,6 +420,10 @@ var Sessao = (function () {
       var criada = null;
       if (existente) Dados.atualizarSessao(existente.id, campos);
       else criada = Dados.criarSessao(campos);
+      // Lançou: a contagem desses cadernos recomeça do zero.
+      if (criada) (criada.cadernos || []).forEach(function (l) {
+        for (var idP in usados) if (l.cadernoId === idP || (l.assunto && usados[idP] === l.assunto.chave)) limparParcial(idP);
+      });
       if (criada && colouErradas) Dados.adicionarErradas(est.disciplinaId, criada.id, linksErradas.value);
       var vezDepois = Dados.proximaDoCiclo();
       if (est.tipo === 'teoria' && est.concluir) {
@@ -427,6 +477,7 @@ var Sessao = (function () {
           el('div', { class: 'tempo' }, [horas, el('span', { text: 'h' }), minutos, el('span', { text: 'min' })])
         ])
       ]),
+      Object.keys(usados).length ? el('p', { class: 'aviso-suave aviso-ok', text: 'Acertos e erros preenchidos com o que você marcou no caderno. Confira antes de lançar.' }) : null,
       area,
       caixaErradas,
       UI.campo('Anotação para a próxima vez', anotacao, 'Aparece na disciplina e no ciclo, para você saber o que fazer quando ela voltar.'),
@@ -827,6 +878,7 @@ var Sessao = (function () {
 
   return {
     abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki,
+    parcial: parcial, marcarParcial: marcarParcial, desfazerParcial: desfazerParcial, definirParcial: definirParcial, limparParcial: limparParcial, lancarCaderno: lancarCaderno,
     descrever: descrever, seloTipo: seloTipo, confirmarExclusao: confirmarExclusao
   };
 })();
