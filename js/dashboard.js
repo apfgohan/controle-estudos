@@ -240,7 +240,7 @@ var Dashboard = (function () {
   // Quadro da meta: um quadradinho por questão (certas, erradas e as que faltam), o tempo já gasto e os assuntos.
   // Na teoria, os quadradinhos são as páginas do PDF (ou as aulas, sem páginas informadas).
   // cron: o painel do cronômetro (só na box da meta atual); sem ele, o tempo gasto fica na linha dos números.
-  function quadroMeta(d, cron) {
+  function quadroMeta(d, cron, etiquetas) {
     var a = Dados.andamentoMeta(d.id), questoes = a.unidade === 'questoes';
     var total = Math.max(a.qtd, a.feitas), resta = Math.max(0, a.qtd - a.feitas), boas = questoes ? a.certas : a.feitas, grade = null, partes = [];
     function cont(n, um, varios, classe) { return el('span', { class: classe }, [el('strong', { text: UI.fmtNum(n) }), ' ' + (n === 1 ? um : varios)]); }
@@ -268,13 +268,14 @@ var Dashboard = (function () {
     var tempo = el('strong', { class: 'qm-tempo', 'data-disc': d.id, 'data-base': a.segundos });
     // Assuntos numerados, em duas colunas. Na box da meta atual a lista tem sempre a altura de 2 linhas e rola: a
     // quantidade de assuntos não muda o tamanho da box. Um só fica na mesma linha do título.
-    var ass = a.assuntos;
+    var ass = a.assuntos, no0 = null;
     var listaAss = !ass.length ? null : el('div', { class: 'qm-lista' + (ass.length === 1 ? ' um' : '') }, [
       el('div', { class: 'qm-lista-titulo', text: 'Assuntos' + (ass.length > 1 ? ' · ' + ass.length : '') }),
       el('ol', { class: 'qm-assuntos', tabindex: cron && ass.length > 2 ? '0' : null }, ass.map(function (n, k) {
         return el('li', { class: n.sub ? 'sub' : '', title: n.nome }, [ass.length > 1 ? el('span', { class: 'qm-num', text: String(k + 1).padStart(2, '0') }) : null, el('span', { text: n.nome })]);
       }))
     ]);
+    if (etiquetas) { no0 = etiquetasAssuntos(ass); listaAss = null; }
     var no = el('div', { class: 'qm' }, [
       grade,
       el('div', { class: 'qm-numeros' }, [
@@ -286,6 +287,26 @@ var Dashboard = (function () {
       listaAss
     ]);
     tempoDaMeta(tempo);
+    no.etiquetas = no0;
+    return no;
+  }
+  // Assuntos em etiquetas, logo abaixo da tarefa: até 2 linhas (estimadas pelo tamanho dos nomes); o resto fica em
+  // "+N assuntos ›", que mostra todos ao clicar.
+  function etiquetasAssuntos(ass) {
+    if (!ass || !ass.length) return null;
+    var varios = ass.length > 1, usado = 110, limite = 2 * 640 - 120, cabem = 0;
+    ass.forEach(function (n, k) { usado += n.nome.length * 6.8 + (varios ? 62 : 34); if (usado <= limite) cabem = k + 1; });
+    cabem = Math.max(1, cabem);
+    if (cabem === ass.length - 1 && usado - limite < 140) cabem = ass.length;
+    function item(n, k) { return el('span', { class: 'qm-et' + (n.sub ? ' sub' : ''), title: n.nome }, [varios ? el('b', { text: String(k + 1).padStart(2, '0') }) : null, n.nome]); }
+    var no = el('div', { class: 'qm-etiquetas' }, [el('span', { class: 'qm-et-titulo', text: 'Assuntos' + (varios ? ' · ' + ass.length : '') })]);
+    ass.slice(0, cabem).forEach(function (n, k) { no.appendChild(item(n, k)); });
+    if (cabem < ass.length) {
+      var resto = ass.length - cabem;
+      var mais = el('button', { type: 'button', class: 'qm-et-mais', text: '+' + resto + (resto === 1 ? ' assunto' : ' assuntos') + ' ›', title: 'Mostrar todos os assuntos',
+        onclick: function () { mais.remove(); ass.slice(cabem).forEach(function (n, j) { no.appendChild(item(n, cabem + j)); }); } });
+      no.appendChild(mais);
+    }
     return no;
   }
   // Lançado + o cronômetro, se ele estiver contando a meta desta matéria.
@@ -348,6 +369,7 @@ var Dashboard = (function () {
     var semMeta = 'Faça primeiro o cadastro indicado na recomendação';
     var lancar = UI.botao('Lançar meta', function () { if (opMeta) Sessao.abrir(Object.assign({}, opMeta)); }, 'btn-primario', 'play');
     if (!opMeta) { lancar.disabled = true; lancar.title = semMeta; }
+    var qm = rec ? quadroMeta(d, painelCron(d, opMeta, semMeta), true) : null;
 
     return el('section', { class: 'painel proxima', style: { borderTopColor: d.cor } }, [
       el('div', { class: 'proxima-topo' }, [
@@ -359,7 +381,7 @@ var Dashboard = (function () {
           onclick: function () { verProcesso(d); },
           onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verProcesso(d); } } }),
         seloModo(modo),
-        refazerCanto(d, opMeta)
+        refazerCanto(d, opMeta) || (rec && rec.canto) || null
       ]),
       el('div', { class: 'proxima-dados' }, [
         el('span', null, ['Teoria ', el('strong', { text: UI.fmtPct(p.pct) + ' (' + p.feitos + '/' + p.total + ')' })]),
@@ -367,7 +389,8 @@ var Dashboard = (function () {
         el('span', null, ['Último estudo ', el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id)).replace(/^\S/, function (x) { return x.toLowerCase(); }) })])
       ]),
       rec,
-      rec ? quadroMeta(d, painelCron(d, opMeta, semMeta)) : null,
+      qm ? qm.etiquetas : null,
+      qm,
       andamentoAtual(d, modo),
       anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : null,
       el('div', { class: 'proxima-acoes' }, [
@@ -422,6 +445,7 @@ var Dashboard = (function () {
     var depois = plano.pendentes[1];
     var feitas = plano.itens.length - plano.pendentes.length;
     var detalhe, acao, op = null, cadTopo = null; // cadTopo: o caderno da etapa (botão do TEC ao lado do título)
+    var info = null, botaoLer = null; // info: a linha embaixo do título; botaoLer: Abrir PDF (à direita)
 
     if (atual.tipo === 'anotacoes') {
       // Última meta do Modo Leitura: o caderno de questões com anotações (pasta de favoritadas).
@@ -441,12 +465,14 @@ var Dashboard = (function () {
       // Questões do próprio PDF: as aulas do bloco (ou dos blocos, nas erradas) e acertos/erros ao lançar.
       var aulasPdf = [];
       atual.blocos.forEach(function (b) { Dados.aulasDe(b.id).forEach(function (a) { if (a.tipo === 'pdf') aulasPdf.push(a); }); });
-      detalhe = el('div', null, [
-        atual.parte === 'erradas' ? el('p', { class: 'rec-nesta-meta' }, [el('strong', { text: atual.qtd + (atual.qtd === 1 ? ' questão errada' : ' questões erradas') }), ' nas questões do PDF ' + (atual.blocos.length === 1 ? 'deste bloco' : 'destes blocos') + '.']) : null,
-        aulasPdf.length ? el('ul', { class: 'rec-topicos' }, aulasPdf.slice(0, 4).map(function (a) {
+      info = atual.parte === 'erradas' ? [el('strong', { text: atual.qtd + (atual.qtd === 1 ? ' questão errada' : ' questões erradas') }), ' nas questões do PDF ' + (atual.blocos.length === 1 ? 'deste bloco' : 'destes blocos')]
+        : aulasPdf.length === 1 ? ['Questões do próprio material: ', el('strong', { text: Dados.nomeAula(aulasPdf[0]) })] : 'Questões do próprio material da aula';
+      if (aulasPdf.length === 1 && PdfsDados.temPdf(aulasPdf[0].id)) botaoLer = el('a', { class: 'rc-tec', href: '#/leitor/' + aulasPdf[0].id }, [UI.icone('livro'), 'Abrir PDF']);
+      detalhe = aulasPdf.length < 2 ? null : el('div', null, [
+        el('ul', { class: 'rec-topicos' }, aulasPdf.slice(0, 4).map(function (a) {
           var ler = PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + a.id }, [UI.icone('livro'), 'Abrir PDF']) : null;
           return el('li', null, [a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: Dados.nomeAula(a) }) : Dados.nomeAula(a), ler]);
-        }).concat(aulasPdf.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (aulasPdf.length - 4) + ' PDFs' })] : [])) : el('p', { class: 'data-fraca', text: 'Questões do próprio material da aula.' })
+        }).concat(aulasPdf.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (aulasPdf.length - 4) + ' PDFs' })] : []))
       ]);
       op = { tipo: 'questoes', pdf: { chave: atual.chave, parte: atual.parte, titulo: Dados.tituloPdf(atual.chave), qtd: atual.parte === 'erradas' ? atual.qtd : 0 } };
     } else if (atual.tipo === 'favoritas') {
@@ -455,7 +481,7 @@ var Dashboard = (function () {
         detalhe = el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[atual.grupo].toLowerCase() + '. ',
           el('a', { href: '#/questoes/' + d.id, text: 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"' }), '.']);
       } else {
-        detalhe = el('p', { class: 'data-fraca', text: 'Antes de iniciar a teoria do ' + atual.bloco.nome + '.' + (atual.qtd ? '' : ' Ao lançar, informe quantas questões o caderno tem agora.') });
+        info = ['Antes de iniciar a teoria do ', el('strong', { text: atual.bloco.nome }), ' · caderno ', el('strong', { text: cf.nome }), atual.qtd ? '' : '. Ao lançar, informe quantas questões o caderno tem agora.'];
         cadTopo = cf;
         acao = [
           !atual.feitas ? UI.botao('Caderno sem questões', function () {
@@ -476,6 +502,7 @@ var Dashboard = (function () {
         detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões do caderno "' + ce.nome + '" ',
           el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), '.']);
       } else {
+        info = ['Caderno ', el('strong', { text: ce.nome }), ' · ' + atual.qtd + (atual.qtd === 1 ? ' questão' : ' questões')];
         cadTopo = ce;
         op = { tipo: 'questoes', cadernoIds: [ce.id] };
       }
@@ -497,22 +524,21 @@ var Dashboard = (function () {
           : 'as ' + l.total + ' págs. já foram lançadas; falta marcar como concluída';
         return Dados.nomeAula(a) + (a.curso ? ' · ' + a.curso : '') + (paginas ? ' · ' + paginas : '');
       }
-      detalhe = atual.aulas.length
-        ? el('div', null, [
-            estaMeta ? el('p', { class: 'rec-nesta-meta' }, [el('strong', { text: 'Nesta tarefa: ' }), estaMeta.aulas.map(function (u) {
+      // Só o que ler agora (as páginas estão nos quadradinhos embaixo); o botão Abrir PDF fica à direita.
+      if (!atual.aulas.length) detalhe = el('p', { class: 'data-fraca' }, ['Este bloco ainda não tem aulas. ', el('a', { href: '#/teoria/' + d.id, text: 'Cadastre-as no Controle de Teoria' }), '.']);
+      else if (estaMeta) {
+        info = [el('strong', { text: 'Nesta tarefa: ' }), estaMeta.aulas.map(function (u) {
               return u.de ? 'ler ' + (u.ate - u.de + 1) + ' págs. do ' + Dados.nomeAula(u.aula) + ' (da ' + u.de + 'ª à ' + u.ate + 'ª)'
                 : u.lido ? 'concluir o ' + Dados.nomeAula(u.aula) + ' (todas as ' + Dados.totalPaginas(u.aula) + ' págs. já lançadas)'
                 : Dados.nomeAula(u.aula);
-            }).join(' · ') + (metasT.length > 1 ? ' · ' + metasT.length + ' tarefas estimadas para terminar a meta' : ''),
-              (function () { var u = estaMeta.aulas.filter(function (x) { return PdfsDados.temPdf(x.aula.id); })[0];
-                return u ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + u.aula.id + (u.de ? '/' + u.de : '') }, [UI.icone('livro'), 'Abrir PDF']) : null; })()
-            ]) : null,
-            // Uma aula só, já descrita em "Nesta tarefa": a lista repetiria a mesma coisa (fica quando a aula tem link).
-            estaMeta && faltam.length === 1 && !faltam[0].link ? null : el('ul', { class: 'rec-topicos' }, faltam.slice(0, 4).map(function (a) {
-              return el('li', null, a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: textoAula(a) }) : textoAula(a));
-            }).concat(faltam.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (faltam.length - 4) + ' aulas' })] : []))
-          ])
-        : el('p', { class: 'data-fraca' }, ['Este bloco ainda não tem aulas. ', el('a', { href: '#/teoria/' + d.id, text: 'Cadastre-as no Controle de Teoria' }), '.']);
+        }).join(' · ') + (metasT.length > 1 ? ' · ' + metasT.length + ' tarefas para terminar a meta' : '')];
+        var uLer = estaMeta.aulas.filter(function (x) { return PdfsDados.temPdf(x.aula.id); })[0];
+        if (uLer) botaoLer = el('a', { class: 'rc-tec', href: '#/leitor/' + uLer.aula.id + (uLer.de ? '/' + uLer.de : '') }, [UI.icone('livro'), 'Abrir PDF']);
+      } else {
+        info = faltam.length === 1 ? textoAula(faltam[0]) : faltam.length + ' aulas para concluir';
+        var aLer = faltam.filter(function (x) { return PdfsDados.temPdf(x.id); })[0];
+        if (aLer) botaoLer = el('a', { class: 'rc-tec', href: '#/leitor/' + aLer.id }, [UI.icone('livro'), 'Abrir PDF']);
+      }
       if (atual.aulas.length) op = { tipo: 'teoria', aulaIds: (estaMeta ? estaMeta.aulas.map(function (u) { return u.aula; }) : faltam).map(function (a) { return a.id; }) };
     } else if (!atual.caderno) {
       detalhe = el('p', { class: 'data-fraca' }, ['Este bloco ainda não tem caderno. ',
@@ -522,6 +548,7 @@ var Dashboard = (function () {
         el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), ' para dividir as baterias.']);
     } else {
       var c = atual.caderno;
+      info = ['Caderno ', el('strong', { text: c.nome }), ' · ' + atual.bateria.qtd + (atual.bateria.qtd === 1 ? ' questão' : ' questões')];
       cadTopo = c;
       op = { tipo: 'questoes', cadernoIds: [c.id] };
     }
@@ -535,12 +562,15 @@ var Dashboard = (function () {
       (atual.tipo === 'pdf' && atual.parte === 'erradas' && atual.blocos.length === plano.blocos);
     var resumoAviso = todosOsErros ? avisoResumo(d, 'Estas são as questões que você errou em todo o Modo Leitura: o melhor material para completar o resumo antes do Modo Revisão.')
       : atual.tipo === 'favoritas' ? avisoResumo(d, 'As dúvidas mostram o que o resumo ainda não explica bem.') : null;
-    return comMeta(op, d, el('div', { class: 'recomendacao rc-compacta rec-' + corEtapa(atual) }, [
-      el('div', { class: 'rc-cab' }, [
-        el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
-        acao, cadTopo ? botaoTec(cadTopo, true) : null
+    var no = comMeta(op, d, el('div', { class: 'recomendacao rc-compacta rc-c rec-' + corEtapa(atual) }, [
+      el('div', { class: 'rc-lin' }, [
+        el('div', { class: 'rc-txt' }, [
+          el('span', { class: 'rc-tipo', text: rotuloEtapa(atual) }),
+          el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
+          info ? el('div', { class: 'rc-det' }, info) : null
+        ]),
+        el('div', { class: 'rc-botoes' }, [botaoLer, cadTopo ? botaoTec(cadTopo, true) : null, acao])
       ]),
-      ankiAntes ? recAnki(d, atual, op) : null,
       resumoAviso,
       detalhe,
       el('div', { class: 'rc-rodape' }, [
@@ -549,6 +579,13 @@ var Dashboard = (function () {
         el('span', { class: 'rc-volta', title: plano.questoesPdf ? 'Questões do PDF (o TEC entra no Modo Revisão)' : plano.numBaterias + ' baterias por bloco', text: '· ' + feitas + ' de ' + plano.itens.length + ' etapas concluídas' })
       ])
     ]));
+    // Os 10 min de Anki ficam fora da tarefa, no canto ao lado do nome da matéria.
+    no.canto = ankiAntes ? recAnki(d, atual, op) : null;
+    return no;
+  }
+  function rotuloEtapa(it) {
+    return it.tipo === 'teoria' ? 'Teoria' : it.tipo === 'favoritas' ? 'Favoritadas' : it.tipo === 'erros' ? 'Bateria de erros' : it.tipo === 'anotacoes' ? 'Anotações'
+      : it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'Erradas do PDF' : 'Questões do PDF') : 'Bateria de questões';
   }
 
   // Quadro dos 10 min de Anki antes das questões, com a revisão no próprio programa (aba Anki): os cards dos blocos
@@ -562,19 +599,17 @@ var Dashboard = (function () {
       if (!Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op));
       location.hash = href;
     }
-    return el('div', { class: 'rec-anki' }, [
+    var nomes = bs.length > 1 ? Dados.nomePar({ blocos: bs }) : bs[0] ? bs[0].nome : 'Bloco';
+    var detalheC = ids.length ? (c.vencido + c.novo ? (c.vencido + c.novo) + ' para revisar agora' + (c.vencido ? ' (' + c.vencido + ' vencidos, ' + c.novo + ' novos)' : '') : 'tudo em dia') +
+      (c.aprendendo + c.emdia ? ' · ' + (c.aprendendo + c.emdia) + ' já revisados, ainda não vencidos' : '') : '';
+    var curto = ids.length ? (c.vencido + c.novo ? (c.vencido + c.novo) + ' para revisar' : 'tudo em dia')
+      : window.AnkiDados && !AnkiDados.pronto() ? 'carregando os cards…' : 'sem cards neste aparelho';
+    var botao = ids.length ? UI.botao('Revisar', revisar, 'btn-primario btn-anki', 'play') : el('a', { class: 'rz-anki-imp', href: '#/anki', text: 'Importar .apkg' });
+    if (ids.length) botao.title = 'Revisar no programa: ' + detalheC;
+    return el('div', { class: 'rz-anki', title: 'Antes das questões: 10 min de Anki dos cards ' + (bs.length > 1 ? 'dos ' : 'do ') + nomes + '. Contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.' }, [
       UI.icone('cartas'),
-      el('div', { class: 'rec-anki-linha' }, [
-        el('span', { title: 'Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.' }, [el('strong', { text: 'Antes: 10 min de Anki' }), ' ' + (bs.length > 1 ? 'dos ' + Dados.nomePar({ blocos: bs }) : 'do ' + (bs[0] ? bs[0].nome : 'bloco'))]),
-        el('div', { class: 'rec-anki-acoes' }, ids.length ? [
-          UI.botao('Revisar no programa', revisar, 'btn-primario btn-anki', 'play'),
-          el('span', { class: 'data-fraca', text: (c.vencido + c.novo ? (c.vencido + c.novo) + ' para revisar agora' + (c.vencido ? ' (' + c.vencido + ' vencidos, ' + c.novo + ' novos)' : '') : 'tudo em dia') +
-            (c.aprendendo + c.emdia ? ' · ' + (c.aprendendo + c.emdia) + ' já revisados, ainda não vencidos' : '') })
-        ] : [
-          el('span', { class: 'data-fraca', text: window.AnkiDados && !AnkiDados.pronto() ? 'Carregando os cards…' : 'Sem cards neste aparelho' }),
-          el('a', { href: '#/anki', text: 'Importar .apkg' })
-        ])
-      ])
+      el('span', { class: 'rz-anki-txt' }, [el('span', null, [el('strong', { text: '10 min de Anki' }), ' antes']), el('small', { text: nomes + ' · ' + curto })]),
+      botao
     ]);
   }
 
@@ -841,12 +876,18 @@ var Dashboard = (function () {
       : textoEtapaRevisao(prox.tipo, plano, prox.tipo === 'duvidas' ? prox.meta : null);
     if (etapa === 'resumo') textoDepois = 'Nova volta: ' + textoEtapaRevisao('simulado', plano).replace(/^R/, 'r').replace(/^C/, 'c');
     var textoAjuda = ajuda ? el('p', { class: 'rc-ajuda', hidden: true, text: ajuda }) : null;
-    return comMeta(op, d, el('div', { class: 'recomendacao rec-revisao rc-compacta rec-' + (etapa === 'simulado' ? 'simulado' : etapa === 'fracos' ? 'erros' : etapa === 'resumo' ? 'resumo' : 'favoritas') }, [
-      el('div', { class: 'rc-cab' }, [
-        el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano) }),
-        pilula ? el('span', { class: 'rc-pilula', text: pilula }) : null,
-        textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null,
-        botoes
+    var rotulo = etapa === 'simulado' ? 'Simulado' : etapa === 'duvidas' ? 'Favoritadas · dúvidas' : etapa === 'erros2x' ? 'Favoritadas · errei 2x+' : etapa === 'resumo' ? 'Resumo' : 'Pontos fracos';
+    return comMeta(op, d, el('div', { class: 'recomendacao rec-revisao rc-compacta rc-c rec-' + (etapa === 'simulado' ? 'simulado' : etapa === 'fracos' ? 'erros' : etapa === 'resumo' ? 'resumo' : 'favoritas') }, [
+      el('div', { class: 'rc-lin' }, [
+        el('div', { class: 'rc-txt' }, [
+          el('span', { class: 'rc-tipo', text: rotulo }),
+          el('div', { class: 'rc-tt-linha' }, [
+            el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano) }),
+            pilula ? el('span', { class: 'rc-pilula', text: pilula }) : null,
+            textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null
+          ])
+        ]),
+        el('div', { class: 'rc-botoes' }, botoes)
       ]),
       textoAjuda,
       detalhe,
@@ -1782,7 +1823,7 @@ var Dashboard = (function () {
       ]);
     });
     var m = r.medias;
-    var tipos = [['teoria', 'teoria', 'Aulas de teoria'], ['bateria', 'questoes', 'Baterias de questões'], ['favoritas', 'favoritas', 'Favoritadas'], ['erros', 'erros', 'Baterias de erros'], ['pdf', 'questoes', 'Questões do PDF'], ['anotacoes', 'anotacoes', 'Questões com anotações']];
+    var tipos = [['teoria', 'teoria', 'Aulas de teoria'], ['bateria', 'questoes', 'Baterias de questões'], ['favoritas', 'favoritas', 'Favoritadas'], ['erros', 'erros', 'Baterias de erros'], ['pdf', 'questoes', 'Questões do PDF']];
     UI.modal('Conclusão do edital', [
       !r.concluido && r.data ? el('p', { class: 'modal-desc', text: 'Mantendo o ritmo das últimas 12 semanas (' + fmtDecimal(r.horasSemana) + ' h/semana), a previsão é ' + Previsao.fmtMes(r.data) + '. A data muda conforme o seu ritmo real.' + (r.ritmoRecenteBaixo ? ' Nas últimas 4 semanas o ritmo caiu para ' + fmtDecimal(r.horasSemanaRecente) + ' h/semana; se continuar assim, a data vai se afastar.' : '') }) : null,
       !r.concluido && r.dataMeta ? el('p', { class: 'modal-desc', text: 'Cumprindo a meta de ' + UI.fmtNum(r.metaHoras) + ' h/semana todas as semanas, a previsão é ' + Previsao.fmtMes(r.dataMeta) + '.' }) : null,
