@@ -2557,7 +2557,7 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .rf-bt.no { color: var(--vermelho); } .rf-bt.no:hover { background: var(--vermelho); color: #fff; border-color: var(--vermelho); }
 .rf-tirar { border: 0; background: none; color: var(--texto-3); font-size: 16px; cursor: pointer; padding: 0 4px; }
 .rf-res { font-size: 12.5px; font-weight: 600; }
-.rf-fundo { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 20, 35, .5); }
+.rf-fundo { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(15, 20, 35, .5); }
 .rf-painel { display: flex; flex-direction: column; width: min(1080px, 84vw); height: 84vh; overflow: hidden; border: 1px solid var(--borda); border-radius: 16px; background: var(--superficie); box-shadow: 0 24px 60px rgba(0, 0, 0, .3); }
 .rf-fundo.grande { padding: 10px; }
 .rf-fundo.grande .rf-painel { width: 100%; height: 100%; }
@@ -2571,16 +2571,6 @@ html.tema-escuro .ak-card .cp-table th.ib { background: #b45a12; }
 .rf-errado { background: var(--vermelho); color: #fff; border: 0; }
 .rf-res.ok { color: var(--verde); } .rf-res.no { color: var(--vermelho); }
 .rf-fechar { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); font-size: 15px; cursor: pointer; }
-.rf-cad-info { max-width: 260px; }
-.rf-cad-info strong, .rf-cad-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rf-sessao { display: flex; flex-direction: column; padding: 3px 12px; border-left: 1px solid var(--borda); border-right: 1px solid var(--borda); font-variant-numeric: tabular-nums; }
-.rf-sessao span { font-size: 11.5px; color: var(--texto-3); }
-.rf-sessao em { margin-left: 8px; font-style: normal; } .rf-sessao em.ok { color: var(--verde); } .rf-sessao em.no { color: var(--vermelho); }
-.rf-sub { display: flex; align-items: center; gap: 16px; padding: 6px 16px; border-bottom: 1px solid var(--borda); background: var(--superficie); font-size: 12.5px; flex-wrap: wrap; }
-.rf-fora { margin-left: auto; }
-.rf-totais { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rf-totais input { width: 74px; padding: 5px 8px; }
-.rf-totais-erro { color: var(--vermelho); }
 .rf-nums { display: flex; gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 340px; overflow-x: auto; padding: 3px; }
 .rf-nums[hidden] { display: none; }
 .rf-n { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); font-size: 12px; font-weight: 700; cursor: pointer; }

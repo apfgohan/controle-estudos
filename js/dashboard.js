@@ -562,103 +562,6 @@ var Dashboard = (function () {
     document.body.classList.remove('rf-painel-aberto'); painelRf = null;
     App.atualizar();
   }
-  // Caixa no centro, com o programa visível em volta; o tamanho escolhido vale para as próximas (neste aparelho).
-  function molduraTec(conteudo, rotulo) {
-    var m = { grande: false };
-    m.no = el('div', { class: 'rf-fundo', onclick: function (e) { if (e.target === m.no) fecharPainelRefazer(); } },
-      el('div', { class: 'rf-painel', role: 'dialog', 'aria-modal': 'true', 'aria-label': rotulo }, conteudo));
-    function tamanho(g) { m.grande = g; m.no.classList.toggle('grande', g); try { localStorage.setItem('rfGrande', g ? '1' : ''); } catch (x) { /* sem armazenamento */ } }
-    try { if (localStorage.getItem('rfGrande')) tamanho(true); } catch (x) { /* sem armazenamento */ }
-    m.fim = function (link, redesenhar) {
-      var dica = m.grande ? 'Voltar ao tamanho normal' : 'Aumentar';
-      return el('div', { class: 'rf-barra-fim' }, [
-        link && el('button', { type: 'button', class: 'link', title: 'Se a página não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(link); } }),
-        el('button', { type: 'button', class: 'rf-fechar rf-tamanho', title: dica, 'aria-label': dica, text: m.grande ? '⤡' : '⤢', onclick: function () { tamanho(!m.grande); redesenhar(); } }),
-        el('button', { type: 'button', class: 'rf-fechar', title: 'Fechar (Esc)', 'aria-label': 'Fechar', text: '✕', onclick: fecharPainelRefazer })
-      ]);
-    };
-    m.abrir = function (aoTeclar) {
-      // Com uma janela aberta por cima (confirmação, aviso), as teclas são dela.
-      function teclas(e) { var j = document.querySelectorAll('.modal-fundo'), u = j[j.length - 1]; if (u && (m.no.compareDocumentPosition(u) & 4)) return; aoTeclar(e); }
-      document.addEventListener('keydown', teclas, true);
-      document.body.appendChild(m.no); document.body.classList.add('rf-painel-aberto');
-      painelRf = { no: m.no, teclas: teclas };
-    };
-    return m;
-  }
-
-  // Caderno do TEC na mesma caixa. O programa não lê a página do TEC (os termos de uso deles proíbem): você marca cada
-  // questão, ou informa no fim os totais do caderno e o programa desconta o que já estava lançado.
-  function painelCaderno(c, opMeta) {
-    if (painelRf) fecharPainelRefazer();
-    var pasta = Dados.pasta(c.pastaId), d = pasta && Dados.disciplina(pasta.disciplinaId), vez = Dados.proximaDoCiclo();
-    if (!d) return;
-    if (opMeta && (!vez || vez.disciplinaId !== opMeta.disciplinaId)) opMeta = null; // só a matéria da vez lança meta
-    if (opMeta && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({}, opMeta, { ankiAntes: false }));
-    var antes = Dados.statsCaderno(c.id), comTotais = ['favoritas', 'fracos'].indexOf(pasta.tipo) < 0, totais = false;
-    var quadro = el('iframe', { class: 'rf-quadro', title: 'Caderno do TEC', allow: 'clipboard-write; fullscreen', src: c.link });
-    var barra = el('div', { class: 'rf-barra' }), sub = el('div', { class: 'rf-sub' }), m = molduraTec([barra, sub, quadro], 'Caderno ' + c.nome);
-    function marcar(ok) { Sessao.marcarParcial(c.id, ok); mostrar(); }
-    function lancar() { fecharPainelRefazer(); Sessao.lancarCaderno(c.id, d.id, opMeta); }
-    function mostrar() {
-      var p = Sessao.parcial(c.id), n = p.acertos + p.erros;
-      barra.innerHTML = ''; sub.innerHTML = '';
-      barra.appendChild(el('div', { class: 'rf-barra-info rf-cad-info' }, [el('strong', { text: c.nome, title: c.nome }),
-        el('span', { text: d.nome + (antes.feitas ? ' · antes: ' + antes.feitas + (antes.total ? ' de ' + antes.total : '') + ' feitas' : antes.total ? ' · ' + antes.total + ' questões' : '') })]));
-      barra.appendChild(el('div', { class: 'rf-sessao', 'aria-live': 'polite' }, [el('span', { text: 'Nesta sessão' }),
-        el('strong', null, [n + (n === 1 ? ' feita' : ' feitas'), el('em', { class: 'ok', text: '✓ ' + p.acertos }), el('em', { class: 'no', text: '✕ ' + p.erros })])]));
-      barra.appendChild(el('div', { class: 'rf-barra-acoes' }, [
-        el('button', { type: 'button', class: 'btn rf-certo', title: 'Acertei (tecla C)', text: '✓ Acertei', onclick: function () { marcar(true); } }),
-        el('button', { type: 'button', class: 'btn rf-errado', title: 'Errei (tecla E)', text: '✕ Errei', onclick: function () { marcar(false); } }),
-        n ? el('button', { type: 'button', class: 'btn btn-primario', text: 'Lançar', title: 'Abrir o lançamento com estes acertos e erros', onclick: lancar }) : null
-      ]));
-      barra.appendChild(m.fim(null, mostrar));
-      if (totais) { sub.appendChild(linhaTotais()); return; }
-      [p.lances.length ? el('button', { type: 'button', class: 'link', text: 'Desfazer a última', onclick: function () { Sessao.desfazerParcial(c.id); mostrar(); } }) : null,
-        n ? el('button', { type: 'button', class: 'link', text: 'Zerar a sessão', onclick: function () { UI.confirmar('Zerar as ' + n + ' marcadas neste caderno? O que já foi lançado não muda.', function () { Sessao.limparParcial(c.id); mostrar(); }, 'Zerar'); } }) : null,
-        comTotais ? el('button', { type: 'button', class: 'link', text: 'Informar só os totais do caderno', onclick: function () { totais = true; mostrar(); } }) : null,
-        el('button', { type: 'button', class: 'link rf-fora', title: 'Se a página não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(c.link); } })
-      ].forEach(function (x) { if (x) sub.appendChild(x); });
-    }
-    // Totais do caderno no TEC menos o que já foi lançado = o que foi feito nesta sessão.
-    function linhaTotais() {
-      function conta(x, y) { return x + (x === 1 ? ' certa e ' : ' certas e ') + y + (y === 1 ? ' errada' : ' erradas'); }
-      var a = el('input', { type: 'number', min: 0, step: 1, 'aria-label': 'Total de certas no caderno' }), e = el('input', { type: 'number', min: 0, step: 1, 'aria-label': 'Total de erradas no caderno' });
-      var res = el('span', { class: 'data-fraca' });
-      function ler() { return { a: (Number(a.value) || 0) - antes.acertos, e: (Number(e.value) || 0) - antes.erros, ok: a.value !== '' && e.value !== '' }; }
-      function ver() {
-        var r = ler();
-        res.className = r.ok && (r.a < 0 || r.e < 0) ? 'rf-totais-erro' : 'data-fraca';
-        res.textContent = !r.ok ? 'Já lançado: ' + conta(antes.acertos, antes.erros) + ' (o programa desconta).'
-          : r.a < 0 || r.e < 0 ? 'Menor que o já lançado (' + conta(antes.acertos, antes.erros) + ').' : 'Nesta sessão: ' + conta(r.a, r.e) + '.';
-      }
-      a.oninput = e.oninput = ver; ver();
-      function usar() { var r = ler(); if (!r.ok || r.a < 0 || r.e < 0) { ver(); (a.value === '' ? a : e).focus(); return; } Sessao.definirParcial(c.id, r.a, r.e); totais = false; mostrar(); }
-      return el('div', { class: 'rf-totais' }, [el('span', { text: 'Totais do caderno no TEC:' }), el('label', null, ['certas ', a]), el('label', null, ['erradas ', e]),
-        el('button', { type: 'button', class: 'btn btn-secundario', text: 'Usar', onclick: usar }), el('button', { type: 'button', class: 'link', text: 'Cancelar', onclick: function () { totais = false; mostrar(); } }), res]);
-    }
-    m.abrir(function (ev) {
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName || '')) return;
-      if (ev.key === 'Escape') { ev.preventDefault(); fecharPainelRefazer(); }
-      else if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
-      else if (ev.key === 'c' || ev.key === 'C') marcar(true);
-      else if (ev.key === 'e' || ev.key === 'E') marcar(false);
-    });
-    mostrar();
-  }
-  // Qualquer link de caderno cadastrado abre na caixa. Com Ctrl (ou botão do meio), abre em outra aba, como sempre.
-  document.addEventListener('click', function (e) {
-    if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    var a = e.target.closest && e.target.closest('a[target="_blank"]'), href = a && a.getAttribute('href');
-    if (!href || a.classList.contains('ta-tec') || !/^https?:\/\/(www\.)?tecconcursos\.com\.br\//i.test(href)) return;
-    var c = Dados.db.cadernos.filter(function (x) { return x.link === href; })[0];
-    if (!c) return;
-    var n = a, op = null;
-    while (n && !op) { op = n.opMeta; n = n.parentNode; } // dentro da recomendação: vale como a meta
-    e.preventDefault();
-    painelCaderno(c, op || null);
-  });
-
   function painelRefazer(d, chave, op) {
     if (painelRf) fecharPainelRefazer();
     if (op && window.Sessao && !Sessao.cronometroAtivo()) Sessao.iniciarCronometro(Object.assign({ daMeta: true, disciplinaId: d.id }, op));
@@ -689,16 +592,24 @@ var Dashboard = (function () {
         el('button', { type: 'button', class: 'btn rf-certo', title: 'Acertei (tecla C)', text: '✓ Acertei', onclick: function () { marcar(true); } }),
         el('button', { type: 'button', class: 'btn rf-errado', title: 'Errei de novo (tecla E)', text: '✕ Errei', onclick: function () { marcar(false); } })
       ]));
-      barra.appendChild(m.fim(x.link, mostrar));
+      barra.appendChild(el('div', { class: 'rf-barra-fim' }, [
+        el('button', { type: 'button', class: 'link', title: 'Se a questão não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(x.link); } }),
+        el('button', { type: 'button', class: 'rf-fechar rf-tamanho', title: grande ? 'Voltar ao tamanho normal' : 'Aumentar', 'aria-label': grande ? 'Voltar ao tamanho normal' : 'Aumentar', text: grande ? '⤡' : '⤢', onclick: function () { tamanho(!grande); mostrar(); } }),
+        el('button', { type: 'button', class: 'rf-fechar', title: 'Fechar (Esc)', 'aria-label': 'Fechar', text: '✕', onclick: fecharPainelRefazer })
+      ]));
     }
-    // Marcou: já abre a próxima que falta (para corrigir, clique no número e em "Desfazer").
-    function marcar(ok) { Dados.marcarErrada(atual, ok); if (lista().some(function (y) { return !y.feita; })) proxima(); else mostrar(); }
+    function marcar(ok) { Dados.marcarErrada(atual, ok); mostrar(); }
     function proxima() {
       var ls = lista(), i = ls.map(function (y) { return y.chave; }).indexOf(atual);
       var n = ls.slice(i + 1).concat(ls.slice(0, i)).filter(function (y) { return !y.feita; })[0];
       if (n) { atual = n.chave; mostrar(); } else fecharPainelRefazer();
     }
-    var m = molduraTec([barra, quadro], 'Refazer as erradas');
+    // Caixa no centro, com o programa visível em volta; o tamanho escolhido vale para as próximas (neste aparelho).
+    var grande = false;
+    var no = el('div', { class: 'rf-fundo', onclick: function (e) { if (e.target === no) fecharPainelRefazer(); } },
+      el('div', { class: 'rf-painel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Refazer as erradas' }, [barra, quadro]));
+    function tamanho(g) { grande = g; no.classList.toggle('grande', g); try { localStorage.setItem('rfGrande', g ? '1' : ''); } catch (x) { /* sem armazenamento */ } }
+    try { if (localStorage.getItem('rfGrande')) tamanho(true); } catch (x) { /* sem armazenamento */ }
     function teclas(e) {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
       if (e.key === 'Escape') { e.preventDefault(); fecharPainelRefazer(); return; }
@@ -707,7 +618,9 @@ var Dashboard = (function () {
       else if (x && !x.feita && (e.key === 'e' || e.key === 'E')) marcar(false);
       else if (x && x.feita && (e.key === 'ArrowRight' || e.key === 'Enter')) { e.preventDefault(); proxima(); }
     }
-    m.abrir(teclas);
+    document.addEventListener('keydown', teclas, true);
+    document.body.appendChild(no); document.body.classList.add('rf-painel-aberto');
+    painelRf = { no: no, teclas: teclas };
     mostrar();
   }
   function caixaRefazer(d, op) {
