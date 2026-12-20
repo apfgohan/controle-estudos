@@ -162,6 +162,7 @@ var Sessao = (function () {
   }
 
   function desenharCron() {
+    document.dispatchEvent(new CustomEvent('cronometro')); // a box da meta atual mostra o mesmo cronômetro
     var caixa = document.getElementById('acoes-topo');
     if (!caixa) return;
     caixa.innerHTML = '';
@@ -818,6 +819,14 @@ var Sessao = (function () {
     UI.aviso('Cronômetro iniciado. Clique em "Finalizar" no topo quando terminar.');
   }
 
+  // O cronômetro em andamento (ou pausado), para a box da meta atual: null quando não há nenhum.
+  function cronometro() {
+    if (!cron) return null;
+    var x = cron.contexto || {}, d = Dados.disciplina(x.disciplinaId);
+    return { segundos: segundosCron(), rodando: !!cron.inicio, daMeta: !!x.daMeta, disciplinaId: x.disciplinaId || null,
+      nome: x.tipo === 'anki' ? 'Anki' : d ? d.nome + (x.daMeta ? '' : ' (estudo extra)') : 'estudo sem matéria' };
+  }
+
   // Segundos do cronômetro, se ele for o da meta desta matéria (ainda não lançado).
   function segundosDaMeta(disciplinaId) {
     var x = cron && cron.contexto;
@@ -832,7 +841,9 @@ var Sessao = (function () {
   }
 
   return {
-    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki, segundosDaMeta: segundosDaMeta,
+    abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki, segundosDaMeta: segundosDaMeta, cronometro: cronometro,
+    pausarCronometro: function () { if (cron && cron.inicio) pausarCron(); }, retomarCronometro: function () { if (cron && !cron.inicio) retomarCron(); },
+    finalizarCronometro: function () { if (cron) finalizarCron(); },
     descrever: descrever, seloTipo: seloTipo, confirmarExclusao: confirmarExclusao
   };
 })();

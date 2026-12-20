@@ -239,7 +239,8 @@ var Dashboard = (function () {
 
   // Quadro da meta: um quadradinho por questão (certas, erradas e as que faltam), o tempo já gasto e os assuntos.
   // Na teoria, os quadradinhos são as páginas do PDF (ou as aulas, sem páginas informadas).
-  function quadroMeta(d) {
+  // cron: o painel do cronômetro (só na box da meta atual); sem ele, o tempo gasto fica na linha dos números.
+  function quadroMeta(d, cron) {
     var a = Dados.andamentoMeta(d.id), questoes = a.unidade === 'questoes';
     var total = Math.max(a.qtd, a.feitas), resta = Math.max(0, a.qtd - a.feitas), boas = questoes ? a.certas : a.feitas, grade = null, partes = [];
     function cont(n, um, varios, classe) { return el('span', { class: classe }, [el('strong', { text: UI.fmtNum(n) }), ' ' + (n === 1 ? um : varios)]); }
@@ -265,28 +266,69 @@ var Dashboard = (function () {
       : UI.fmtNum(total) + (a.unidade === 'paginas' ? (total === 1 ? ' página' : ' páginas') : ' aulas');
     if (!total && a.segundos) titulo = 'Esta meta';
     var tempo = el('strong', { class: 'qm-tempo', 'data-disc': d.id, 'data-base': a.segundos });
-    var MAX = a.assuntos.length === 7 ? 7 : 6, chips = el('div', { class: 'qm-assuntos' });
-    function desenharChips(todos) {
-      chips.innerHTML = '';
-      (todos ? a.assuntos : a.assuntos.slice(0, MAX)).forEach(function (n) { chips.appendChild(el('span', { class: 'qm-chip' + (n.sub ? ' sub' : ''), text: n.nome })); });
-      if (a.assuntos.length > MAX) chips.appendChild(el('button', { type: 'button', class: 'link', text: todos ? 'mostrar menos' : '+ ' + (a.assuntos.length - MAX) + ' assuntos', onclick: function () { desenharChips(!todos); } }));
-    }
-    desenharChips(false);
-    var no = el('div', { class: 'qm' }, [
+    // Assuntos numerados, em duas colunas. Até 3 linhas cabem inteiros (e o cronômetro ocupa a folga da box);
+    // com mais, a lista usa o espaço livre e rola dentro dela.
+    var ass = a.assuntos, linhas = Math.ceil(ass.length / 2);
+    var listaAss = !ass.length ? null : el('div', { class: 'qm-lista' }, [
+      el('div', { class: 'qm-lista-titulo', text: 'Assuntos' + (ass.length > 1 ? ' · ' + ass.length : '') }),
+      el('ol', { class: 'qm-assuntos' + (ass.length === 1 ? ' um' : ''), tabindex: linhas > 3 ? '0' : null }, ass.map(function (n, k) {
+        return el('li', { class: n.sub ? 'sub' : '', title: n.nome }, [ass.length > 1 ? el('span', { class: 'qm-num', text: String(k + 1).padStart(2, '0') }) : null, el('span', { text: n.nome })]);
+      }))
+    ]);
+    var no = el('div', { class: 'qm' + (linhas > 3 ? ' cheia' : '') }, [
       grade,
       el('div', { class: 'qm-numeros' }, [
         el('span', { class: 'qm-partes' }, [el('strong', { class: 'qm-titulo', text: titulo }), total ? partes : null,
           questoes && a.feitas ? el('span', null, [el('strong', { text: Math.round(a.certas / a.feitas * 100) + '%' }), ' de acerto']) : null]),
-        el('span', { class: 'qm-relogio', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, [UI.icone('relogio'), 'Tempo gasto ', tempo])
+        cron ? null : el('span', { class: 'qm-relogio', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, [UI.icone('relogio'), 'Tempo gasto ', tempo])
       ]),
-      a.assuntos.length ? chips : null
+      cron ? cron(tempo) : null,
+      listaAss
     ]);
     tempoDaMeta(tempo);
     return no;
   }
   // Lançado + o cronômetro, se ele estiver contando a meta desta matéria.
   function tempoDaMeta(n) { n.textContent = fmtHoras((Number(n.dataset.base) || 0) + Sessao.segundosDaMeta(n.dataset.disc)); }
-  setInterval(function () { document.querySelectorAll('.qm-tempo').forEach(tempoDaMeta); }, 1000);
+  setInterval(function () {
+    document.querySelectorAll('.qm-tempo').forEach(tempoDaMeta);
+    var c = Sessao.cronometro();
+    document.querySelectorAll('.qc-relogio').forEach(function (n) { n.textContent = UI.fmtDuracao(c ? c.segundos : 0); });
+  }, 1000);
+
+  // Cronômetro dentro da box: o mesmo da barra do topo. Parado → Iniciar; contando → Pausar; pausado → Retomar.
+  // Se ele estiver contando outra coisa (estudo extra, Anki, outra matéria), o painel diz o que é.
+  function painelCron(d, opMeta, semMeta) {
+    return function (tempo) {
+      var no = el('div', { class: 'qc' });
+      no.desenhar = function () {
+        var c = Sessao.cronometro(), desta = !!(c && c.daMeta && c.disciplinaId === d.id), botoes;
+        no.className = 'qc' + (c ? c.rodando ? ' rodando' : ' pausado' : '');
+        if (!c) {
+          var iniciar = UI.botao('Iniciar cronômetro', function () { if (opMeta) Sessao.iniciarCronometro(Object.assign({}, opMeta)); }, 'btn-contorno', 'play');
+          if (!opMeta) { iniciar.disabled = true; iniciar.title = semMeta; }
+          botoes = [iniciar];
+        } else {
+          botoes = [c.rodando ? UI.botao('Pausar', Sessao.pausarCronometro, 'btn-secundario') : UI.botao('Retomar', Sessao.retomarCronometro, 'btn-primario', 'play'),
+            UI.botao('Finalizar e lançar', Sessao.finalizarCronometro, c.rodando ? 'btn-primario' : 'btn-secundario')];
+        }
+        no.innerHTML = '';
+        no.appendChild(el('div', { class: 'qc-info' }, [
+          el('div', { class: 'qc-rotulo', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, ['Tempo gasto nesta meta ', tempo]),
+          el('div', { class: 'qc-linha' }, [
+            el('span', { class: 'qc-relogio', text: UI.fmtDuracao(c ? c.segundos : 0) }),
+            c && !c.rodando ? el('span', { class: 'qc-estado', text: 'Pausado' }) : null,
+            c && !desta ? el('span', { class: 'qc-outro', text: 'contando: ' + c.nome }) : null
+          ])
+        ]));
+        no.appendChild(el('div', { class: 'qc-acoes' }, botoes));
+        tempoDaMeta(tempo);
+      };
+      no.desenhar();
+      return no;
+    };
+  }
+  document.addEventListener('cronometro', function () { document.querySelectorAll('.qc').forEach(function (n) { if (n.desenhar) n.desenhar(); }); });
 
   // ---------- Próxima matéria ----------
   function cartaoProxima() {
@@ -310,8 +352,7 @@ var Dashboard = (function () {
     var rec = recomendacao(d, modo), opMeta = rec ? rec.opMeta : null;
     var semMeta = 'Faça primeiro o cadastro indicado na recomendação';
     var lancar = UI.botao('Lançar meta', function () { if (opMeta) Sessao.abrir(Object.assign({}, opMeta)); }, 'btn-primario', 'play');
-    var cronometro = UI.botao('Iniciar cronômetro', function () { if (opMeta) Sessao.iniciarCronometro(Object.assign({}, opMeta)); }, 'btn-contorno', 'relogio');
-    if (!opMeta) [lancar, cronometro].forEach(function (b) { b.disabled = true; b.title = semMeta; });
+    if (!opMeta) { lancar.disabled = true; lancar.title = semMeta; }
 
     return el('section', { class: 'painel proxima', style: { borderTopColor: d.cor } }, [
       el('div', { class: 'proxima-topo' }, [
@@ -332,12 +373,11 @@ var Dashboard = (function () {
         el('span', null, ['Último estudo ', el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id)).replace(/^\S/, function (x) { return x.toLowerCase(); }) })])
       ]),
       rec,
-      rec ? quadroMeta(d) : null,
+      rec ? quadroMeta(d, painelCron(d, opMeta, semMeta)) : null,
       andamentoAtual(d, modo),
       anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : null,
       el('div', { class: 'proxima-acoes' }, [
         lancar,
-        cronometro,
         UI.botao('Pular', function () { Dados.avancarCiclo(1); App.atualizar(); }, 'btn-secundario'),
         el('span', { class: 'proxima-links' }, [
           el('button', { type: 'button', class: 'link', text: 'Ver teoria', onclick: function () { verTeoria(d); } }), ' · ',

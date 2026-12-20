@@ -468,10 +468,32 @@ h1, h2, p { margin: 0; }
 .qm-numeros { font-size: 13.5px; color: var(--texto-3); }
 .qm-partes { display: flex; gap: 14px; flex-wrap: wrap; }
 .qm-certas { color: var(--verde-texto); } .qm-erradas { color: var(--vermelho); } .qm-lidas { color: var(--azul-escuro); }
-.qm-assuntos { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
-.qm-chip { padding: 3px 10px; border-radius: 8px; background: var(--azul-claro); color: var(--azul-escuro); font-size: 12.5px; font-weight: 600; }
-.qm-chip.sub { background: transparent; box-shadow: inset 0 0 0 1px var(--borda-forte); color: var(--texto-2); font-weight: 500; }
-@media (max-width: 700px) { .qm-grade { grid-template-columns: repeat(var(--qm-col-cel), minmax(0, 1fr)); } .rz { margin-left: 0; } }
+/* Assuntos da meta: lista numerada em duas colunas */
+.qm-lista { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+.qm-lista-titulo { font-size: 13px; font-weight: 700; color: var(--texto-2); }
+.qm-assuntos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 4px; }
+.qm-assuntos.um { grid-template-columns: 1fr; }
+.qm-assuntos li { display: flex; gap: 8px; padding: 6px 10px; border-radius: 7px; background: var(--superficie-2); color: var(--texto); font-size: 13px; line-height: 1.35; }
+.qm-assuntos li.sub { color: var(--texto-2); }
+.qm-num { font-size: 11px; color: var(--texto-3); padding-top: 2px; font-variant-numeric: tabular-nums; }
+/* Cronômetro na box da meta atual (o mesmo do topo) */
+.qc { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 10px 16px; border-radius: 10px; background: var(--superficie-2); border: 1px solid var(--borda); }
+.qc.rodando { background: var(--azul-claro); border-color: var(--azul-borda); }
+.qc.pausado { background: var(--amarelo-claro); border-color: var(--amarelo-borda); }
+.qc-rotulo { font-size: 13px; color: var(--texto-2); } .qc-rotulo strong { color: var(--texto); }
+.qc-linha { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.qc-relogio { font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+.qc-estado { font-size: 12px; font-weight: 800; color: var(--amarelo-texto); } .qc-outro { font-size: 13px; color: var(--texto-2); }
+.qc-acoes { display: flex; gap: 8px; flex-wrap: wrap; } .qc-acoes .btn { padding: 8px 14px; font-size: 14px; }
+/* Lado a lado com o ciclo: a box tem a altura dele. Poucos assuntos → o cronômetro ocupa a folga; muitos → a lista rola. */
+.proxima > .qm { flex: 1 1 auto; }
+.proxima > .qm:not(.cheia) > .qc { flex: 1 1 auto; max-height: 170px; }
+@media (min-width: 1101px) {
+  .proxima > .qm.cheia > .qm-lista { flex: 1 1 0px; min-height: 130px; }
+  .proxima > .qm.cheia .qm-assuntos { overflow-y: auto; min-height: 0; }
+  .coluna-lateral > .painel-ciclo > .ciclo-lista { flex: 1 1 0px; min-height: 380px; max-height: none; }
+}
+@media (max-width: 700px) { .qm-grade { grid-template-columns: repeat(var(--qm-col-cel), minmax(0, 1fr)); } .rz { margin-left: 0; } .qm-assuntos { grid-template-columns: 1fr; } .qc-acoes .btn { flex: 1; } }
 .proxima-acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .proxima-acoes .btn { padding: 8px 14px; font-size: 14px; }
 .proxima-links { margin-left: auto; font-size: 14px; color: var(--texto-3); }
