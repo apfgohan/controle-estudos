@@ -261,10 +261,11 @@ var Dashboard = (function () {
       partes = [cont(a.feitas, pag ? 'página lida' : 'aula concluída', pag ? 'páginas lidas' : 'aulas concluídas', 'qm-lidas'), cont(resta, 'restante', 'restantes')];
     }
     if (grade) { grade.setAttribute('role', 'img'); grade.setAttribute('aria-label', partes.map(function (x) { return x.textContent; }).join(', ')); }
-    var titulo = !total ? 'Esta meta' : questoes ? (a.qtd ? UI.fmtNum(a.qtd) + (a.qtd === 1 ? ' questão' : ' questões') + ' nesta meta' : 'Questões desta meta')
-      : UI.fmtNum(total) + (a.unidade === 'paginas' ? (total === 1 ? ' página' : ' páginas') : ' aulas') + ' nesta meta';
+    var titulo = !total ? 'Nenhum estudo lançado nesta meta' : questoes ? (a.qtd ? UI.fmtNum(a.qtd) + (a.qtd === 1 ? ' questão' : ' questões') : 'Questões')
+      : UI.fmtNum(total) + (a.unidade === 'paginas' ? (total === 1 ? ' página' : ' páginas') : ' aulas');
+    if (!total && a.segundos) titulo = 'Esta meta';
     var tempo = el('strong', { class: 'qm-tempo', 'data-disc': d.id, 'data-base': a.segundos });
-    var MAX = 6, chips = el('div', { class: 'qm-assuntos' });
+    var MAX = a.assuntos.length === 7 ? 7 : 6, chips = el('div', { class: 'qm-assuntos' });
     function desenharChips(todos) {
       chips.innerHTML = '';
       (todos ? a.assuntos : a.assuntos.slice(0, MAX)).forEach(function (n) { chips.appendChild(el('span', { class: 'qm-chip' + (n.sub ? ' sub' : ''), text: n.nome })); });
@@ -272,9 +273,12 @@ var Dashboard = (function () {
     }
     desenharChips(false);
     var no = el('div', { class: 'qm' }, [
-      el('div', { class: 'qm-topo' }, [el('span', { class: 'qm-titulo', text: titulo }), el('span', { class: 'qm-relogio', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, [UI.icone('relogio'), 'Tempo gasto ', tempo])]),
       grade,
-      total ? el('div', { class: 'qm-numeros' }, [el('span', { class: 'qm-partes' }, partes), questoes && a.feitas ? el('span', null, [el('strong', { text: Math.round(a.certas / a.feitas * 100) + '%' }), ' de acerto']) : null]) : null,
+      el('div', { class: 'qm-numeros' }, [
+        el('span', { class: 'qm-partes' }, [el('strong', { class: 'qm-titulo', text: titulo }), total ? partes : null,
+          questoes && a.feitas ? el('span', null, [el('strong', { text: Math.round(a.certas / a.feitas * 100) + '%' }), ' de acerto']) : null]),
+        el('span', { class: 'qm-relogio', title: 'Estudos lançados nesta meta, mais o cronômetro em andamento' }, [UI.icone('relogio'), 'Tempo gasto ', tempo])
+      ]),
       a.assuntos.length ? chips : null
     ]);
     tempoDaMeta(tempo);
@@ -319,17 +323,18 @@ var Dashboard = (function () {
         el('h2', { class: 'materia-clicavel', text: d.nome, tabindex: '0', role: 'button', title: 'Ver o processo desta matéria',
           onclick: function () { verProcesso(d); },
           onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); verProcesso(d); } } }),
-        seloModo(modo)
+        seloModo(modo),
+        refazerCanto(d, opMeta)
       ]),
-      rec ? quadroMeta(d) : null,
-      el('div', { class: 'proxima-metricas' }, [
-        UI.metrica('Teoria', UI.fmtPct(p.pct) + ' (' + p.feitos + '/' + p.total + ')'),
-        el('div', { class: 'metrica' }, [el('div', { class: 'metrica-rotulo', text: 'Acerto' }), el('div', { class: 'metrica-valor' }, q.feitas ? [UI.acerto(q.pct, q.feitas), ' · ' + UI.fmtNum(q.feitas)] : '—')]),
-        UI.metrica('Último estudo', UI.haQuanto(Dados.ultimoEstudo(d.id)))
+      el('div', { class: 'proxima-dados' }, [
+        el('span', null, ['Teoria ', el('strong', { text: UI.fmtPct(p.pct) + ' (' + p.feitos + '/' + p.total + ')' })]),
+        el('span', null, ['Acerto ', q.feitas ? [UI.acerto(q.pct, q.feitas), ' de ' + UI.fmtNum(q.feitas)] : el('strong', { text: '—' })]),
+        el('span', null, ['Último estudo ', el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id)).replace(/^\S/, function (x) { return x.toLowerCase(); }) })])
       ]),
       rec,
+      rec ? quadroMeta(d) : null,
       andamentoAtual(d, modo),
-      anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : el('div', { class: 'sem-anotacao', text: 'Nenhuma anotação deixada na última sessão desta matéria.' }),
+      anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : null,
       el('div', { class: 'proxima-acoes' }, [
         lancar,
         cronometro,
@@ -382,7 +387,7 @@ var Dashboard = (function () {
     var atual = plano.pendentes[0];
     var depois = plano.pendentes[1];
     var feitas = plano.itens.length - plano.pendentes.length;
-    var detalhe, acao, op = null;
+    var detalhe, acao, op = null, cadTopo = null; // cadTopo: o caderno da etapa (botão do TEC ao lado do título)
 
     if (atual.tipo === 'anotacoes') {
       // Última meta do Modo Leitura: o caderno de questões com anotações (pasta de favoritadas).
@@ -392,9 +397,10 @@ var Dashboard = (function () {
           el('a', { href: '#/questoes/' + d.id, text: 'cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '" (grupo "Questões com anotações")' }), '.']);
       } else {
         detalhe = el('div', { class: 'rec-bateria' }, [
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(ca), el('span', { class: 'rec-faltam', text: atual.feitas ? atual.feitas + ' questões lançadas' : 'Resolva todas as questões do caderno' })]),
+          el('div', { class: 'rec-bateria-linha' }, [el('span', { class: 'rec-faltam', text: atual.feitas ? atual.feitas + ' questões lançadas' : 'Resolva todas as questões do caderno' })]),
           el('p', { class: 'data-fraca', text: 'Ao lançar, marque "Finalizei este caderno" quando terminar.' })
         ]);
+        cadTopo = ca;
         op = { tipo: 'questoes', cadernoIds: [ca.id] };
       }
     } else if (atual.tipo === 'pdf') {
@@ -415,11 +421,8 @@ var Dashboard = (function () {
         detalhe = el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[atual.grupo].toLowerCase() + '. ',
           el('a', { href: '#/questoes/' + d.id, text: 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"' }), '.']);
       } else {
-        detalhe = el('div', { class: 'rec-bateria' }, [
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(cf),
-            atual.qtd ? null : el('span', { class: 'rec-faltam', text: 'Ao lançar, informe quantas questões o caderno tem agora' })]),
-          el('p', { class: 'data-fraca', text: 'Antes de iniciar a teoria do ' + atual.bloco.nome + '.' })
-        ]);
+        detalhe = el('p', { class: 'data-fraca', text: 'Antes de iniciar a teoria do ' + atual.bloco.nome + '.' + (atual.qtd ? '' : ' Ao lançar, informe quantas questões o caderno tem agora.') });
+        cadTopo = cf;
         acao = [
           !atual.feitas ? UI.botao('Caderno sem questões', function () {
             Dados.marcarRodadaVazia(cf.id, atual.bloco.id, true);
@@ -439,9 +442,7 @@ var Dashboard = (function () {
         detalhe = el('p', { class: 'data-fraca' }, ['Informe o total de questões do caderno "' + ce.nome + '" ',
           el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), '.']);
       } else {
-        detalhe = el('div', { class: 'rec-bateria' }, [
-          el('div', { class: 'rec-bateria-linha' }, [linkCaderno(ce)])
-        ]);
+        cadTopo = ce;
         op = { tipo: 'questoes', cadernoIds: [ce.id] };
       }
     } else if (atual.tipo === 'teoria') {
@@ -472,7 +473,8 @@ var Dashboard = (function () {
               (function () { var u = estaMeta.aulas.filter(function (x) { return PdfsDados.temPdf(x.aula.id); })[0];
                 return u ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + u.aula.id + (u.de ? '/' + u.de : '') }, [UI.icone('livro'), 'Abrir PDF']) : null; })()
             ]) : null,
-            el('ul', { class: 'rec-topicos' }, faltam.slice(0, 4).map(function (a) {
+            // Uma aula só, já descrita em "Nesta tarefa": a lista repetiria a mesma coisa (fica quando a aula tem link).
+            estaMeta && faltam.length === 1 && !faltam[0].link ? null : el('ul', { class: 'rec-topicos' }, faltam.slice(0, 4).map(function (a) {
               return el('li', null, a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: textoAula(a) }) : textoAula(a));
             }).concat(faltam.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (faltam.length - 4) + ' aulas' })] : []))
           ])
@@ -486,9 +488,7 @@ var Dashboard = (function () {
         el('a', { href: '#/questoes/' + d.id, text: 'em Questões' }), ' para dividir as baterias.']);
     } else {
       var c = atual.caderno;
-      detalhe = el('div', { class: 'rec-bateria' }, [
-        el('div', { class: 'rec-bateria-linha' }, [linkCaderno(c)])
-      ]);
+      cadTopo = c;
       op = { tipo: 'questoes', cadernoIds: [c.id] };
     }
 
@@ -501,23 +501,19 @@ var Dashboard = (function () {
       (atual.tipo === 'pdf' && atual.parte === 'erradas' && atual.blocos.length === plano.blocos);
     var resumoAviso = todosOsErros ? avisoResumo(d, 'Estas são as questões que você errou em todo o Modo Leitura: o melhor material para completar o resumo antes do Modo Revisão.')
       : atual.tipo === 'favoritas' ? avisoResumo(d, 'As dúvidas mostram o que o resumo ainda não explica bem.') : null;
-    return comMeta(op, d, el('div', { class: 'recomendacao rec-' + corEtapa(atual) }, [
-      el('div', { class: 'rec-topo' }, [
-        UI.icone(atual.tipo === 'teoria' ? 'lista' : 'caderno2'),
-        el('span', { class: 'rec-rotulo', text: 'Recomendação' })
-      ]),
-      el('div', { class: 'rec-principal' }, [
+    return comMeta(op, d, el('div', { class: 'recomendacao rc-compacta rec-' + corEtapa(atual) }, [
+      el('div', { class: 'rc-cab' }, [
         el('strong', { class: 'rec-titulo', text: textoEtapa(atual) }),
-        ankiAntes ? recAnki(d, atual, op) : null,
-        resumoAviso,
-        detalhe
+        acao, cadTopo ? botaoTec(cadTopo) : null
       ]),
-      acao && [].concat(acao).some(Boolean) ? el('div', { class: 'rec-rodape' }, acao) : null,
-      el('div', { class: 'rec-depois' }, [
+      ankiAntes ? recAnki(d, atual, op) : null,
+      resumoAviso,
+      detalhe,
+      el('div', { class: 'rc-rodape' }, [
         el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
-        el('span', { text: depois ? textoEtapa(depois) : 'Fim do Modo Leitura: a matéria passa para o Modo Revisão.' })
-      ]),
-      el('div', { class: 'rec-progresso data-fraca', text: feitas + ' de ' + plano.itens.length + ' etapas concluídas · ' + (plano.questoesPdf ? 'questões do PDF (o TEC entra no Modo Revisão)' : plano.numBaterias + ' baterias por bloco') })
+        el('span', { text: depois ? textoEtapa(depois) : 'Fim do Modo Leitura: a matéria passa para o Modo Revisão.' }),
+        el('span', { class: 'rc-volta', title: plano.questoesPdf ? 'Questões do PDF (o TEC entra no Modo Revisão)' : plano.numBaterias + ' baterias por bloco', text: '· ' + feitas + ' de ' + plano.itens.length + ' etapas concluídas' })
+      ])
     ]));
   }
 
@@ -534,14 +530,14 @@ var Dashboard = (function () {
     }
     return el('div', { class: 'rec-anki' }, [
       UI.icone('cartas'),
-      el('div', null, [
-        el('span', null, [el('strong', { text: 'Antes: 10 min de revisão no Anki' }), ' ' + (bs.length > 1 ? 'dos ' + Dados.nomePar({ blocos: bs }) : 'do ' + (bs[0] ? bs[0].nome : 'bloco')) + '. Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.']),
+      el('div', { class: 'rec-anki-linha' }, [
+        el('span', { title: 'Eles contam no tempo da meta; com o cronômetro, um aviso toca quando for hora das questões.' }, [el('strong', { text: 'Antes: 10 min de Anki' }), ' ' + (bs.length > 1 ? 'dos ' + Dados.nomePar({ blocos: bs }) : 'do ' + (bs[0] ? bs[0].nome : 'bloco'))]),
         el('div', { class: 'rec-anki-acoes' }, ids.length ? [
-          UI.botao('Revisar no programa (10 min)', revisar, 'btn-primario btn-anki', 'play'),
+          UI.botao('Revisar no programa', revisar, 'btn-primario btn-anki', 'play'),
           el('span', { class: 'data-fraca', text: (c.vencido + c.novo ? (c.vencido + c.novo) + ' para revisar agora' + (c.vencido ? ' (' + c.vencido + ' vencidos, ' + c.novo + ' novos)' : '') : 'tudo em dia') +
             (c.aprendendo + c.emdia ? ' · ' + (c.aprendendo + c.emdia) + ' já revisados, ainda não vencidos' : '') })
         ] : [
-          el('span', { class: 'data-fraca', text: window.AnkiDados && !AnkiDados.pronto() ? 'Carregando os cards…' : 'Nenhum card do Gerador ligado a ' + (bs.length > 1 ? 'estes blocos' : 'este bloco') + ' neste aparelho. ' }),
+          el('span', { class: 'data-fraca', text: window.AnkiDados && !AnkiDados.pronto() ? 'Carregando os cards…' : 'Sem cards neste aparelho' }),
           el('a', { href: '#/anki', text: 'Importar .apkg' })
         ])
       ])
@@ -550,13 +546,10 @@ var Dashboard = (function () {
 
   // Quadro "Aproveite para aprimorar o resumo" (erros de todos os blocos e favoritadas), com o atalho para o resumo.
   function avisoResumo(d, porque) {
-    return el('div', { class: 'resumo-aviso' }, [
+    return el('div', { class: 'resumo-aviso', title: 'A cada questão errada ou com dúvida, registre no resumo de ' + d.nome + ' o ponto que causou o erro (regra, exceção, pegadinha). ' + porque }, [
       UI.icone('lapis'),
-      el('div', null, [
-        el('strong', { text: 'Aproveite para aprimorar o resumo.' }),
-        ' A cada questão errada ou com dúvida, registre no resumo de ' + d.nome + ' o ponto que causou o erro (regra, exceção, pegadinha). ' + porque,
-        el('div', null, el('a', { class: 'btn btn-secundario resumo-aviso-btn', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir o resumo de ' + d.nome]))
-      ])
+      el('span', null, [el('strong', { text: 'Aprimore o resumo:' }), ' registre o ponto de cada erro ou dúvida.']),
+      botaoResumo(d)
     ]);
   }
 
@@ -632,6 +625,7 @@ var Dashboard = (function () {
         el('button', { type: 'button', class: 'btn rf-errado', title: 'Errei de novo (tecla E)', text: '✕ Errei', onclick: function () { marcar(false); } })
       ]));
       barra.appendChild(el('div', { class: 'rf-barra-fim' }, [
+        x.feita ? null : el('button', { type: 'button', class: 'link', title: 'Tirar da lista sem refazer', text: 'Tirar da lista', onclick: function () { Dados.tirarErrada(x.chave); mostrar(); } }),
         el('button', { type: 'button', class: 'link', title: 'Se a questão não aparecer aqui, abra numa janela do navegador', text: 'Abrir numa janela', onclick: function () { abrirQuestaoTec(x.link); } }),
         el('button', { type: 'button', class: 'rf-fechar rf-tamanho', title: grande ? 'Voltar ao tamanho normal' : 'Aumentar', 'aria-label': grande ? 'Voltar ao tamanho normal' : 'Aumentar', text: grande ? '⤡' : '⤢', onclick: function () { tamanho(!grande); mostrar(); } }),
         el('button', { type: 'button', class: 'rf-fechar', title: 'Fechar (Esc)', 'aria-label': 'Fechar', text: '✕', onclick: fecharPainelRefazer })
@@ -662,48 +656,31 @@ var Dashboard = (function () {
     painelRf = { no: no, teclas: teclas };
     mostrar();
   }
-  function caixaRefazer(d, op) {
+  // No canto da box, ao lado do nome da matéria: um quadradinho numerado por errada. Clicar abre a questão no painel,
+  // onde se marca, desfaz ou tira da lista. Verde = acertou, vermelho = errou de novo, contorno azul = a próxima.
+  function refazerCanto(d, op) {
+    if (Dados.modoDeEstudo(d.id).modo !== 'revisao') return null;
     var lista = Dados.erradasParaRefazer(d.id), sem = Dados.erradasSemLinks(d.id);
     if (!lista.length && !sem) return null;
+    function ligacao(texto, dica, acao) { return el('button', { type: 'button', class: 'link', text: texto, title: dica, onclick: acao }); }
+    var semLinks = sem ? [
+      ligacao('Colar os links', 'Cole os links das erradas da tarefa anterior para refazê-las antes desta', function () { pedirLinksErradas(d, sem.sessao, sem.erros); }),
+      ligacao('Não vou refazer', 'Dispensar estas erradas', function () { Dados.dispensarErradas(sem.sessao.id); App.atualizar(); })
+    ] : [];
     if (!lista.length) {
-      return el('div', { class: 'rec-refazer' }, [UI.icone('alerta'), el('div', null, [
-        el('span', null, [el('strong', { text: 'A tarefa anterior teve ' + sem.erros + (sem.erros === 1 ? ' questão errada' : ' questões erradas') + '.' }), ' Cole os links para refazê-las antes desta tarefa.']),
-        el('div', { class: 'rec-anki-acoes' }, [
-          UI.botao('Colar os links', function () { pedirLinksErradas(d, sem.sessao, sem.erros); }, 'btn-secundario', 'link'),
-          el('button', { type: 'button', class: 'link', text: 'Não vou refazer', onclick: function () { Dados.dispensarErradas(sem.sessao.id); App.atualizar(); } })
-        ])
-      ])]);
+      return el('div', { class: 'rz' }, [el('span', { class: 'rz-rotulo pendente', text: sem.erros + (sem.erros === 1 ? ' errada' : ' erradas') + ' na tarefa anterior' }), semLinks]);
     }
     var falta = lista.filter(function (x) { return !x.feita; }), acertos = lista.filter(function (x) { return x.ok; }).length;
-    var linhas = lista.map(function (x, i) {
-      return el('div', { class: 'rf-linha' + (x.feita ? (x.ok ? ' ok' : ' no') : '') }, [
-        el('span', { class: 'rf-num', text: (i + 1) + '.' }),
-        el('a', { href: x.link, title: 'Abrir a questão aqui no programa', onclick: function (e) { e.preventDefault(); painelRefazer(d, x.chave, op); }, text: 'Questão ' + x.num }),
-        x.vezes ? el('span', { class: 'rf-vezes', text: 'errou ' + x.vezes + '× aqui' }) : null,
-        el('span', { class: 'rf-acoes' }, x.feita ? [
-          el('span', { class: 'rf-res', text: x.ok ? '✓ Acertou' : '✕ Errou: volta na próxima' }),
-          el('button', { type: 'button', class: 'link', text: 'desfazer', onclick: function () { Dados.desfazerErrada(x.chave); App.atualizar(); } })
-        ] : [
-          el('button', { type: 'button', class: 'rf-bt ok', title: 'Acertei', text: '✓', onclick: function () { Dados.marcarErrada(x.chave, true); App.atualizar(); } }),
-          el('button', { type: 'button', class: 'rf-bt no', title: 'Errei de novo', text: '✕', onclick: function () { Dados.marcarErrada(x.chave, false); App.atualizar(); } }),
-          el('button', { type: 'button', class: 'rf-tirar', title: 'Tirar da lista (sem refazer)', text: '×', onclick: function () { Dados.tirarErrada(x.chave); App.atualizar(); } })
-        ])
-      ]);
-    });
-    return el('div', { class: 'rec-refazer' + (falta.length ? '' : ' pronta') }, [UI.icone(falta.length ? 'caderno2' : 'check'), el('div', { class: 'rf-corpo' }, [
-      el('span', null, [el('strong', { text: falta.length ? 'Antes: refazer ' + (falta.length === lista.length ? (lista.length === 1 ? 'a 1' : 'as ' + lista.length) : falta.length + ' de ' + lista.length) + (lista.length === 1 ? ' errada' : ' erradas') + ' da tarefa anterior' : 'Erradas da tarefa anterior refeitas: ' + acertos + ' de ' + lista.length + ' certas' }),
-        falta.length ? ' Cada uma abre aqui no programa; resolva e marque se acertou. As que errar de novo voltam antes da próxima tarefa.' : ' Agora, a tarefa do momento.']),
-      el('div', { class: 'rf-lista' }, linhas),
-      sem ? el('div', { class: 'rf-sem' }, ['A última tarefa teve ' + sem.erros + (sem.erros === 1 ? ' errada' : ' erradas') + ' sem links: ',
-        el('button', { type: 'button', class: 'link', text: 'colar os links', onclick: function () { pedirLinksErradas(d, sem.sessao, sem.erros); } }), ' · ',
-        el('button', { type: 'button', class: 'link', text: 'não vou refazer', onclick: function () { Dados.dispensarErradas(sem.sessao.id); App.atualizar(); } })]) : null,
-      el('div', { class: 'rec-anki-acoes' }, [
-        falta.length ? UI.botao(falta.length === lista.length ? 'Começar a refazer' : 'Continuar', function () { painelRefazer(d, falta[0].chave, op); }, 'btn-primario', 'play') : null,
-        el('button', { type: 'button', class: 'link', text: '+ Colar mais links', onclick: function () { pedirLinksErradas(d, null, 0); } })
-      ])
-    ])]);
+    return el('div', { class: 'rz' }, [
+      el('span', { class: 'rz-rotulo' + (falta.length ? ' pendente' : ' pronta'), title: falta.length ? 'Refaça as erradas da tarefa anterior antes desta. As que errar de novo voltam antes da próxima.' : 'Erradas da tarefa anterior refeitas' },
+        falta.length ? 'Refazer ' + (falta.length === lista.length ? lista.length : falta.length + ' de ' + lista.length) + (lista.length === 1 ? ' errada' : ' erradas') : [UI.icone('check'), 'Refeitas: ' + acertos + ' de ' + lista.length + (lista.length === 1 ? ' certa' : ' certas')]),
+      el('div', { class: 'rz-nums' }, lista.map(function (x, i) {
+        var dica = 'Questão ' + x.num + (x.feita ? (x.ok ? ' · acertou' : ' · errou de novo: volta na próxima tarefa') : ' · clique para refazer') + (x.vezes ? ' · errou ' + x.vezes + '× aqui' : '');
+        return el('button', { type: 'button', class: 'rz-n' + (x.feita ? (x.ok ? ' ok' : ' no') : x === falta[0] ? ' vez' : ''), title: dica, 'aria-label': (i + 1) + '. ' + dica, text: String(i + 1), onclick: function () { painelRefazer(d, x.chave, op); } });
+      }).concat(el('button', { type: 'button', class: 'rz-n mais', title: 'Colar mais links', 'aria-label': 'Colar mais links', text: '+', onclick: function () { pedirLinksErradas(d, null, 0); } }))),
+      sem ? el('span', { class: 'rz-sem' }, ['+ ' + sem.erros + ' sem links:', semLinks]) : null
+    ]);
   }
-
   // ---------- Recomendação do Modo Revisão ----------
   // Ciclo: caderno de simulado → favoritadas (dúvidas, depois erradas 2x+) → pontos fracos → próximo simulado.
   // plano.simulado já é o caderno da vez (ou o próximo, quando a etapa atual é favoritadas ou fracos).
@@ -753,6 +730,7 @@ var Dashboard = (function () {
     if (c.link) return el('a', { class: 'rc-tec', href: c.link, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir "' + c.nome + '" no TEC' }, [UI.icone('externo'), 'TEC']);
     return el('button', { type: 'button', class: 'rc-tec', title: 'Colar o link do caderno "' + c.nome + '"', onclick: function () { colarLink(c); } }, [UI.icone('link'), 'Colar link']);
   }
+  function botaoResumo(d) { return el('a', { class: 'rc-tec', href: '#/resumos/' + d.id, title: 'Abrir o resumo de ' + d.nome }, [UI.icone('livro'), 'Resumo']); }
   function cartaoRec(nome, info, rodapeEsq, direita, classe) {
     return el('div', { class: 'rc-cartao' + (classe ? ' ' + classe : ''), title: nome }, [
       el('span', { class: 'rc-nome', text: nome }),
@@ -763,13 +741,12 @@ var Dashboard = (function () {
 
   function recomendacaoRevisao(d) {
     var plano = Dados.planoRevisao(d.id);
-    var etapa = plano.etapa, detalhe = [], ajuda = '', pilula = '', op = null, metaAtual = null;
+    var etapa = plano.etapa, detalhe = [], ajuda = '', pilula = '', op = null, metaAtual = null, botoes = []; // botoes: ao lado do título
 
     if (etapa === 'simulado') {
       var cs = plano.simuladosMeta, porProva = plano.sistemaSimulado === 'prova', tipo = Dados.tipoSimulado(plano.tipoSimulado);
       ajuda = porProva ? 'Um caderno por prova: a meta junta as provas da lista até somar pelo menos ' + plano.minimoSimulado + ' questões.'
         : 'Um caderno de ' + plano.minimoSimulado + ' questões por volta. ' + (tipo ? 'Área da vez: ' + tipo[1] + ' (' + tipo[2] + '). ' : '') + 'A fila vai da Área Fiscal para Fiscal e Controle e por fim Todas as áreas.';
-      pilula = plano.somaSimulado + '/' + plano.minimoSimulado + ' questões';
       if (!cs.length) {
         detalhe.push(el('p', { class: 'data-fraca' }, [plano.simulados.length ? 'Todos os cadernos de simulado cadastrados já foram resolvidos. ' : 'Ainda não há cadernos de simulado. ',
           linkQuestoes(d, 'Cadastre ' + (porProva ? 'as próximas provas' : 'o próximo') + ' na pasta "' + Dados.NOME_PASTA_SIMULADO + '"'),
@@ -778,7 +755,8 @@ var Dashboard = (function () {
         detalhe.push(el('p', { class: 'data-fraca' }, ['Informe o total de questões de ' + cs.filter(function (c) { return !c.totalQuestoes; }).map(function (c) { return '"' + c.nome + '"'; }).join(', ') + ' ', linkQuestoes(d, 'em Questões'), '.']));
       } else {
         var falta = plano.minimoSimulado - plano.somaSimulado;
-        detalhe.push(el('div', { class: 'rc-grade' }, cs.map(function (c) {
+        if (cs.length === 1) botoes.push(botaoTec(cs[0]));
+        else detalhe.push(el('div', { class: 'rc-grade' }, cs.map(function (c) {
           var f = plano.feitasDe(c), t = Dados.tipoSimulado(c.tipoSimulado);
           return cartaoRec(c.nome, (porProva ? '' : t ? t[1] + ' · ' : '') + c.totalQuestoes + ' questões',
             el('span', { class: 'rc-forte', text: f ? 'Faltam ' + Math.max(0, c.totalQuestoes - f) : 'Não iniciado' }), botaoTec(c));
@@ -797,19 +775,13 @@ var Dashboard = (function () {
         detalhe.push(el('p', { class: 'data-fraca' }, ['Ainda não há o caderno de ' + Dados.GRUPOS_FAVORITAS[etapa].toLowerCase() + '. ',
           linkQuestoes(d, 'Cadastre-o na pasta "' + Dados.NOME_PASTA_FAVORITAS + '"'), '.']));
       } else {
-        detalhe.push(el('div', { class: 'rc-grade' }, [
-          cartaoRec(f.nome, 'Resolva o que houver no caderno', el('span', { class: 'rc-forte', text: 'Favoritadas' }), botaoTec(f)),
-          cartaoRec('Resumo de ' + d.nome, 'Registre o ponto de cada erro ou dúvida', el('span'), el('a', { class: 'rc-tec', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir']))
-        ]));
+        botoes.push(botaoTec(f), botaoResumo(d));
         op = { tipo: 'questoes', cadernoIds: [f.id] };
       }
     } else if (etapa === 'resumo') {
       var cr = plano.cadernoResumo;
       ajuda = 'Leia o resumo e complemente-o com o que ficou guardado no Caderno de Resumo do TEC (questões feitas antes, com os seus comentários). O objetivo não é resolver as questões dele, e sim levar os pontos para o resumo. Ao lançar a meta, a etapa fica concluída.';
-      detalhe.push(el('div', { class: 'rc-grade' }, [
-        cartaoRec('Resumo de ' + d.nome, 'Ler e complementar', el('span'), el('a', { class: 'rc-tec', href: '#/resumos/' + d.id }, [UI.icone('livro'), 'Abrir'])),
-        cr ? cartaoRec(cr.nome, 'Questões comentadas (não é para resolver)', el('span'), botaoTec(cr)) : null
-      ]));
+      botoes.push(botaoResumo(d), cr ? botaoTec(cr) : null);
       op = { tipo: 'teoria', resumo: true };
     } else {
       // Os 3 assuntos da meta: um caderno do TEC (10 a 15 questões) para cada, criado pelo programa (falta só o link).
@@ -839,10 +811,10 @@ var Dashboard = (function () {
       el('div', { class: 'rc-cab' }, [
         el('strong', { class: 'rec-titulo', text: textoEtapaRevisao(etapa, plano) }),
         pilula ? el('span', { class: 'rc-pilula', text: pilula }) : null,
-        textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null
+        textoAjuda ? el('button', { type: 'button', class: 'rc-info', title: ajuda, 'aria-label': 'Como fazer esta etapa', onclick: function () { textoAjuda.hidden = !textoAjuda.hidden; } }, '?') : null,
+        botoes
       ]),
       textoAjuda,
-      caixaRefazer(d, op),
       detalhe,
       el('div', { class: 'rc-rodape' }, [
         el('span', { class: 'rec-depois-rotulo', text: 'Em seguida' }),
@@ -943,7 +915,7 @@ var Dashboard = (function () {
       nome = e.tipo === 'duvidas' ? 'Dúvidas' : 'Errei 2x+';
       sub = !e.caderno ? 'Cadastrar caderno' : e.meta && e.de > 1 ? 'Meta ' + e.meta + ' de ' + e.de : 'Favoritadas';
     }
-    return el('div', { class: 'etapa etapa-' + cor + (estado ? ' ' + estado : '') }, [
+    return el('div', { class: 'etapa etapa-' + cor + (estado ? ' ' + estado : ''), title: nome + ' · ' + sub }, [
       el('div', { class: 'etapa-nome' }, [estado === 'feita' ? UI.icone('check') : null, el('span', { text: nome })]),
       el('div', { class: 'etapa-sub', text: sub }),
       estado === 'atual' ? el('div', { class: 'etapa-agora', text: 'Agora' }) : null
@@ -1154,12 +1126,13 @@ var Dashboard = (function () {
       ] : [el('p', { class: 'data-fraca', text: 'Nenhum estudo foi lançado nesta posição do ciclo nesta volta (ela pode ter sido pulada).' })];
     } else {
       var modo = Dados.modoDeEstudo(d.id);
-      var anot = Dados.ultimaAnotacao(d.id);
+      var anot = Dados.ultimaAnotacao(d.id), recD = recomendacao(d, modo);
       corpo = [
         el('div', { class: 'ciclo-detalhe-modo' }, [seloModo(modo),
           i > c.posicaoAtual ? el('span', { class: 'data-fraca', text: 'Recomendação de agora; pode mudar com os estudos lançados até chegar a vez desta matéria.' }) : null]),
-        modo.modo === 'revisao' || modo.plano.blocos ? quadroMeta(d) : null,
-        recomendacao(d, modo) || el('p', { class: 'data-fraca', text: 'Sem recomendação: cadastre os blocos de teoria desta matéria.' }),
+        refazerCanto(d, recD && recD.opMeta),
+        recD ? quadroMeta(d) : null,
+        recD || el('p', { class: 'data-fraca', text: 'Sem recomendação: cadastre os blocos de teoria desta matéria.' }),
         anot ? UI.blocoAnotacao(anot, { teoria: 'Teoria', questoes: 'Questões', revisao: 'Revisão' }[anot.tipo]) : null
       ];
     }
@@ -1169,7 +1142,7 @@ var Dashboard = (function () {
       { subtitulo: (feito ? 'O que foi estudado · ' : 'Recomendação · ') + posicao });
     m.caixa.classList.add('modal-largo');
     // Os botões da recomendação abrem o formulário de lançamento: fecha esta janela antes.
-    m.caixa.querySelectorAll('.recomendacao .btn, .recomendacao a:not([target])').forEach(function (b) { b.addEventListener('click', m.fechar); });
+    m.caixa.querySelectorAll('.recomendacao .btn, .recomendacao a:not([target]), .rz button').forEach(function (b) { b.addEventListener('click', m.fechar); });
   }
 
   // Duração média de uma sessão da matéria nas últimas 12 semanas (sem Anki), para estimar o tempo das vagas sem tempo
