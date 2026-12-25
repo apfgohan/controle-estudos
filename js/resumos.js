@@ -47,7 +47,7 @@ var Resumos = (function () {
 
   // ---------- Lista de matérias ----------
   function renderLista(raiz) {
-    var lista = Dados.disciplinas();
+    var lista = Dados.disciplinas().filter(function (d) { return !d.ehGrupo || d.fixo; }); // grupo novo: o resumo fica em cada matéria
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [
         el('h1', { class: 'pagina-titulo', text: 'Resumos' }),

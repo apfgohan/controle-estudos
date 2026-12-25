@@ -4,7 +4,7 @@ var Teoria = (function () {
 
   // ---------- Lista de disciplinas ----------
   function renderLista(raiz) {
-    var lista = Dados.disciplinas();
+    var lista = Dados.materias();
 
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [
@@ -29,17 +29,25 @@ var Teoria = (function () {
     }
 
     raiz.appendChild(el('p', { class: 'data-fraca lista-ordem-ajuda', text: 'Arraste pela alça ⋮⋮ (ou use as setas) para pôr as matérias em ordem de importância. A ordem vale para todas as abas.' }));
-    agrupar(lista, linhaDisciplina).forEach(function (n) { raiz.appendChild(n); });
+    var ex = Dados.exatasParaSeparar();
+    if (ex) raiz.appendChild(el('div', { class: 'separar-exatas' }, [
+      UI.icone('link'),
+      el('div', null, [el('strong', { text: 'Separar Exatas em 3 matérias' }), el('span', { text: 'Matemática Financeira, Estatística e Raciocínio Lógico entram com os blocos do guia e a teoria concluída. Na revisão, continuam juntas em Exatas.' })]),
+      el('button', { type: 'button', class: 'link', text: 'Agora não', onclick: function () { Dados.dispensarSeparacaoExatas(); App.atualizar(); } }),
+      UI.botao('Ver divisão e adicionar', separarExatas, 'btn-primario')
+    ]));
+    agrupar(lista, linhaDisciplina, null, true).forEach(function (n) { raiz.appendChild(n); });
   }
 
   // Três grupos (também nas abas Resumos e Questões): teoria finalizada, teoria em andamento e ainda não começada.
   // A ordem de importância vale dentro de cada grupo. criarLinha(d, posição geral, posição da anterior e da seguinte
   // no mesmo grupo) devolve a linha da matéria.
   // ladoGrupo (opcional): função que recebe as matérias do grupo e devolve um texto para a direita do título.
-  function agrupar(lista, criarLinha, ladoGrupo) {
-    var grupos = [['finalizada', 'Teoria finalizada', 'check'], ['andamento', 'Estou vendo a teoria', 'livro'], ['nao', 'Ainda não comecei', 'relogio']];
-    var porGrupo = { finalizada: [], andamento: [], nao: [] };
-    lista.forEach(function (d, i) { porGrupo[estadoTeoria(d)].push({ d: d, i: i }); });
+  // comBloqueadas (aba Teoria): as que esperam outra matéria terminar ficam num grupo à parte.
+  function agrupar(lista, criarLinha, ladoGrupo, comBloqueadas) {
+    var grupos = [['finalizada', 'Teoria finalizada', 'check'], ['andamento', 'Estou vendo a teoria', 'livro'], ['nao', 'Ainda não comecei', 'relogio'], ['bloqueada', 'Bloqueadas por outra matéria', 'cadeado']];
+    var porGrupo = { finalizada: [], andamento: [], nao: [], bloqueada: [] };
+    lista.forEach(function (d, i) { porGrupo[comBloqueadas && Dados.bloqueio(d.id) ? 'bloqueada' : estadoTeoria(d)].push({ d: d, i: i }); });
     return grupos.filter(function (g) { return porGrupo[g[0]].length; }).map(function (g) {
       var itens = porGrupo[g[0]];
       // v.2: o título do grupo fica dentro da caixa, com ícone, como nas outras caixas.
@@ -60,6 +68,7 @@ var Teoria = (function () {
 
   // 'finalizada' (todas as aulas concluídas), 'andamento' (alguma aula concluída ou estudo de teoria lançado) ou 'nao'.
   function estadoTeoria(d) {
+    if (d.ehGrupo) return 'finalizada';
     var p = Dados.progressoTeoria(d.id);
     if (p.total > 0 && p.feitos === p.total) return 'finalizada';
     if (p.feitos > 0 || Dados.ultimoEstudo(d.id, 'teoria')) return 'andamento';
@@ -98,7 +107,7 @@ var Teoria = (function () {
       if (!arrastando) return;
       e.preventDefault();
       var r = linha.getBoundingClientRect(), antes = e.clientY < r.top + r.height / 2;
-      var atual = Dados.disciplinas().map(function (x) { return x.id; }).indexOf(arrastando);
+      var atual = Dados.materias().map(function (x) { return x.id; }).indexOf(arrastando);
       var pos = antes ? i : i + 1;
       if (atual < pos) pos--; // a própria matéria sai da lista antes de entrar na nova posição
       var id = arrastando; arrastando = null;
@@ -113,6 +122,7 @@ var Teoria = (function () {
   function linhaDisciplina(d, i, ant, prox) {
     var p = Dados.progressoTeoria(d.id);
     var completa = p.total > 0 && p.feitos === p.total;
+    var espera = Dados.bloqueio(d.id), grupo = d.grupoId && Dados.disciplina(d.grupoId);
     var aulas = [];
     Dados.blocosDe(d.id).forEach(function (b) { aulas = aulas.concat(Dados.aulasDe(b.id)); });
     var trilha = aulas.length
@@ -120,12 +130,14 @@ var Teoria = (function () {
           return el('i', { class: a.concluido ? 'feita' : '', title: Dados.nomeAula(a) + (a.concluido ? ' · concluída' : '') });
         }))
       : el('div', { class: 'data-fraca', text: 'Nenhuma aula cadastrada.' });
-    var linha = el('div', { class: 'linha-disciplina linha-teoria com-ordem', style: { borderLeftColor: d.cor } }, [
+    var linha = el('div', { class: 'linha-disciplina linha-teoria com-ordem' + (espera ? ' presa' : ''), style: { borderLeftColor: d.cor } }, [
       alcaOrdem(d, i, ant, prox),
       el('div', { class: 'linha-teoria-corpo' }, [
         el('div', { class: 'linha-teoria-cab' }, [
           el('span', { class: 'bolinha', style: { background: d.cor } }),
           el('span', { class: 'linha-nome' + (completa ? ' completo' : ''), text: d.nome }),
+          grupo ? el('button', { type: 'button', class: 'tag-grupo', title: Dados.materiaNoCiclo(d.id) !== d.id ? 'Na revisão, é estudada em ' + grupo.nome + '. Clique para editar o grupo.' : 'Entra em ' + grupo.nome + ' quando terminar o Modo Leitura. Clique para editar o grupo.', onclick: function () { editarDisciplina(grupo); } }, [UI.icone('link'), grupo.nome]) : null,
+          espera ? el('span', { class: 'tag-espera', title: 'Só entra no ciclo quando ' + espera.nome + ' terminar o Modo Leitura' }, [UI.icone('cadeado'), 'Depois de ' + espera.nome]) : null,
           el('span', { class: 'linha-teoria-numeros' }, [
             el('strong', { text: UI.fmtPct(p.pct) }),
             el('span', { text: p.feitos + ' / ' + p.total + ' aulas' })
@@ -146,7 +158,74 @@ var Teoria = (function () {
     return soltavel(linha, i);
   }
 
+  // Confere a divisão de blocos das 3 matérias de Exatas antes de gravar e oferece as outras ligações.
+  function separarExatas() {
+    var contab = Dados.acharMateria(/^contabilidade( geral)?$/), custos = Dados.acharMateria(/custos/);
+    var trib = Dados.acharMateria(/^direito tributario$/), reforma = Dados.acharMateria(/reforma tributaria/);
+    function opcao(tem, texto) {
+      var c = el('input', { type: 'checkbox', checked: tem });
+      return { c: c, no: tem ? el('label', { class: 'opcao-check' }, [c, ' ' + texto]) : null };
+    }
+    var dep = opcao(!!(contab && custos && !custos.depoisDe), 'Contabilidade de Custos só começa depois de terminar Contabilidade');
+    var gC = opcao(!!(contab && custos && !contab.grupoId && !custos.grupoId), 'Juntar Contabilidade e Contabilidade de Custos na revisão, quando as duas terminarem');
+    var gT = opcao(!!(trib && reforma && !trib.grupoId && !reforma.grupoId), 'Juntar Direito Tributário e Reforma Tributária na revisão, quando as duas terminarem');
+    UI.modal('Separar Exatas', [
+      el('p', { class: 'modal-desc', text: 'Confira a divisão. Exatas mantém os cadernos, o histórico e a volta atual da revisão.' }),
+      Dados.EXATAS_GUIA.map(function (m) {
+        var ja = Dados.acharMateria(m.re), n = m.blocos.reduce(function (s, b) { return s + b.length; }, 0);
+        return el('details', { class: 'divisao-guia' }, [
+          el('summary', null, [el('span', { class: 'bolinha', style: { background: m.cor } }), el('strong', { text: m.nome }), el('span', { class: 'data-fraca', text: ja ? 'já cadastrada: só entra no grupo' : m.blocos.length + ' blocos · ' + n + ' aulas' })]),
+          el('ol', null, m.blocos.map(function (b) { return el('li', { text: b.join(' · ') }); }))
+        ]);
+      }),
+      dep.no || gC.no || gT.no ? el('div', { class: 'campos-teoria' }, [el('div', { class: 'campo-rotulo', text: 'Também aplicar' }), dep.no, gC.no, gT.no]) : null
+    ], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: 'Adicionar as 3 matérias', classe: 'btn-primario', acao: function () {
+        if (!Dados.separarExatas()) return;
+        if (dep.no && dep.c.checked) Dados.definirDependencia(custos.id, contab.id);
+        function juntar(nome, a, b) { var g = Dados.criarGrupo(nome, a); Dados.definirGrupo(a.id, g.id); Dados.definirGrupo(b.id, g.id); }
+        if (gC.no && gC.c.checked) juntar('Contabilidade Geral e de Custos', contab, custos);
+        if (gT.no && gT.c.checked) juntar('Tributário e Reforma', trib, reforma);
+        App.atualizar();
+        UI.aviso('Matérias adicionadas');
+      } }
+    ]).caixa.classList.add('modal-largo');
+  }
+
+  // Dependência e grupo da matéria. Devolve { no, salvar(id) }.
+  function camposLigacao(d) {
+    var antes = el('select', null, [el('option', { value: '', text: 'Pode começar a qualquer momento' })].concat((d ? Dados.possiveisAntes(d.id) : Dados.materias()).map(function (x) {
+      return el('option', { value: x.id, text: x.nome, selected: !!(d && d.depoisDe === x.id) });
+    })));
+    var nomeNovo = el('input', { type: 'text', placeholder: 'Ex.: Tecnologia e Dados' });
+    var campoNovo = UI.campo('Nome do grupo', nomeNovo);
+    var grupo = el('select', { onchange: function () { campoNovo.hidden = grupo.value !== 'novo'; if (!campoNovo.hidden) nomeNovo.focus(); } }, [el('option', { value: '', text: 'Nenhum' })].concat(Dados.grupos().map(function (g) {
+      var ms = Dados.membrosDoGrupo(g.id).map(function (x) { return x.nome; });
+      return el('option', { value: g.id, text: g.nome + (ms.length ? ' (' + ms.join(', ') + ')' : ''), selected: !!(d && d.grupoId === g.id) });
+    })).concat(el('option', { value: 'novo', text: '+ Novo grupo…' })));
+    campoNovo.hidden = true;
+    return {
+      no: el('div', { class: 'campos-teoria' }, [
+        el('div', { class: 'campo-rotulo', text: 'Ligação com outras matérias' }),
+        el('div', { class: 'campos-linha' }, [
+          UI.campo('Só começar depois de', antes, 'Entra no ciclo quando a outra terminar o Modo Leitura.'),
+          UI.campo('Grupo na revisão', grupo, 'As matérias do grupo que terminaram o Modo Leitura viram uma só no ciclo.')
+        ]),
+        campoNovo
+      ]),
+      valido: function () { if (grupo.value === 'novo' && !nomeNovo.value.trim()) { nomeNovo.focus(); return false; } return true; },
+      salvar: function (id) {
+        var alvo = Dados.disciplina(id);
+        if ((alvo.depoisDe || '') !== antes.value) Dados.definirDependencia(id, antes.value);
+        if (grupo.value === 'novo') Dados.definirGrupo(id, Dados.criarGrupo(nomeNovo.value.trim(), alvo).id);
+        else if ((alvo.grupoId || '') !== grupo.value) Dados.definirGrupo(id, grupo.value);
+      }
+    };
+  }
+
   function editarDisciplina(d) {
+    var ehGrupo = !!(d && d.ehGrupo), ligacao = ehGrupo ? null : camposLigacao(d);
     var nome = el('input', { type: 'text', value: d ? d.nome : '', placeholder: 'Ex.: Direito Tributário', required: true });
     var cor = el('input', { type: 'color', value: d ? d.cor : corSugerida() });
     var peso = el('input', { type: 'number', min: 0, step: 1, value: d ? d.peso : 1 });
@@ -169,7 +248,7 @@ var Teoria = (function () {
 
     var botoes = [{ texto: 'Cancelar', classe: 'btn-secundario' }];
     if (d) botoes.unshift({ texto: 'Excluir', classe: 'btn-perigo btn-esquerda', acao: function () {
-      UI.confirmar('Excluir "' + d.nome + '"? Todos os blocos, tópicos, cadernos, sessões e o resumo dessa disciplina serão apagados.', function () {
+      UI.confirmar('Excluir "' + d.nome + '"? ' + (ehGrupo ? 'As matérias do grupo continuam, separadas, mas os cadernos e as sessões lançadas no grupo serão apagados.' : 'Todos os blocos, tópicos, cadernos, sessões e o resumo dessa disciplina serão apagados.'), function () {
         Dados.excluirDisciplina(d.id);
         location.hash = location.hash.split('/').slice(0, 2).join('/'); // volta para a lista da aba atual
         App.atualizar();
@@ -178,18 +257,23 @@ var Teoria = (function () {
     botoes.push({ texto: 'Salvar', classe: 'btn-primario', acao: function () {
       var n = nome.value.trim();
       if (!n) { nome.focus(); return false; }
+      if (ligacao && !ligacao.valido()) return false;
       var simulados = { sistema: sistema.value, questoes: qtdSim.value };
+      var alvo = d;
       if (d) Dados.atualizarDisciplina(d.id, { nome: n, cor: cor.value, peso: peso.value, simulados: simulados });
-      else { var nova = Dados.criarDisciplina({ nome: n, cor: cor.value, peso: peso.value }); Dados.atualizarDisciplina(nova.id, { simulados: simulados }); }
+      else { alvo = Dados.criarDisciplina({ nome: n, cor: cor.value, peso: peso.value }); Dados.atualizarDisciplina(alvo.id, { simulados: simulados }); }
+      if (ligacao) ligacao.salvar(alvo.id);
       App.atualizar();
     } });
 
-    UI.modal(d ? 'Editar disciplina' : 'Nova disciplina', [
+    UI.modal(ehGrupo ? 'Editar grupo de matérias' : d ? 'Editar disciplina' : 'Nova disciplina', [
+      ehGrupo ? el('p', { class: 'modal-desc', text: 'Matérias: ' + (Dados.membrosDoGrupo(d.id).map(function (x) { return x.nome + (Dados.materiaNoCiclo(x.id) !== x.id ? '' : ' (na teoria)'); }).join(', ') || 'nenhuma') + '. Para incluir ou tirar uma, edite a matéria.' }) : null,
       UI.campo('Nome', nome),
       el('div', { class: 'campos-linha' }, [
         UI.campo('Cor', cor),
         UI.campo('Peso', peso, 'Importância no edital')
       ]),
+      ligacao ? ligacao.no : null,
       el('div', { class: 'campos-teoria' }, [
         el('div', { class: 'campo-rotulo', text: 'Simulados do Modo Revisão' }),
         el('div', { class: 'campos-linha' }, [
@@ -234,6 +318,16 @@ var Teoria = (function () {
   function painelModo(d) {
     var m = Dados.modoDeEstudo(d.id);
     var pendentes = m.plano.pendentes.length;
+    if (Dados.materiaNoCiclo(d.id) !== d.id) {
+      var g = Dados.disciplina(d.grupoId);
+      return el('div', { class: 'painel-modo' }, [
+        el('div', { class: 'painel-modo-texto' }, [
+          el('span', { class: 'rotulo-pequeno', text: 'Modo de estudo' }),
+          el('span', { class: 'selo-modo revisao', text: 'Modo Revisão' }),
+          el('span', { class: 'data-fraca' }, ['Estudada em ', el('a', { href: '#/questoes/' + g.id, text: g.nome }), ', com ' + Dados.membrosFundidos(g.id).filter(function (x) { return x.id !== d.id; }).map(function (x) { return x.nome; }).join(' e ') + '.'])
+        ])
+      ]);
+    }
     if (m.leituraConcluida) {
       return el('div', { class: 'painel-modo' }, [
         el('div', { class: 'painel-modo-texto' }, [
@@ -280,7 +374,7 @@ var Teoria = (function () {
 
   function renderDisciplina(raiz, id) {
     var d = Dados.disciplina(id);
-    if (!d) { location.hash = '#/teoria'; return; }
+    if (!d || d.ehGrupo) { location.hash = '#/teoria'; return; }
     var p = Dados.progressoTeoria(d.id);
     var anot = Dados.ultimaAnotacao(d.id, 'teoria');
     var detalheAnot = anot && anot.aulaIds && anot.aulaIds.length
@@ -854,7 +948,7 @@ var Teoria = (function () {
     resumo = resumo || function (d) { return UI.fmtPct(Dados.progressoTeoria(d.id).pct); };
     var lista = el('div', { class: 'lista-escolha' });
     var m = UI.modal('Trocar disciplina', lista, [{ texto: 'Fechar', classe: 'btn-secundario' }]);
-    Dados.disciplinas().forEach(function (d) {
+    (rota === 'teoria' ? Dados.materias() : Dados.disciplinas()).forEach(function (d) {
       lista.appendChild(el('button', { type: 'button', class: 'item-escolha', style: { borderLeftColor: d.cor }, onclick: function () {
         m.fechar();
         location.hash = '#/' + rota + '/' + d.id;

@@ -539,6 +539,7 @@ var AnkiDados = (function () {
   // questões do PDF → os blocos da parte; Modo Revisão → todos os blocos da matéria.
   function blocosDaEtapa(d) {
     var modo = Dados.modoDeEstudo(d.id), atual = modo.modo === 'leitura' && modo.plano ? modo.plano.pendentes[0] : null;
+    if (d.ehGrupo) return { blocos: Dados.idsDaUnidade(d.id).reduce(function (r, id) { return r.concat(Dados.blocosDe(id)); }, []), etapa: 'Modo Revisão' };
     if (!atual) return { blocos: Dados.blocosDe(d.id), etapa: modo.modo === 'revisao' ? 'Modo Revisão' : '' };
     var bs = atual.tipo === 'erros' ? atual.par.blocos : atual.blocos ? atual.blocos : atual.bloco ? [atual.bloco] : [];
     return { blocos: bs, etapa: atual.tipo };

@@ -288,7 +288,7 @@ var Sessao = (function () {
       est.segundos = (Number(horas.value) || 0) * 3600 + (Number(minutos.value) || 0) * 60;
     }
 
-    // Modo Revisão: os links das questões erradas nesta tarefa, para refazer antes da próxima da matéria.
+    // Os links das questões erradas nesta tarefa, para refazer antes da próxima da matéria.
     var linksErradas = el('textarea', { rows: 3, placeholder: 'https://www.tecconcursos.com.br/questoes/1234567\nUm por linha ou todos juntos (só os números também valem)', oninput: contarErradas });
     var lidasErradas = el('span', { class: 'campo-ajuda', 'aria-live': 'polite' });
     var caixaErradas = el('div', { class: 'sessao-erradas', hidden: true }, [UI.campo('Links das questões que errei (para refazer)', linksErradas), lidasErradas]);
@@ -304,7 +304,7 @@ var Sessao = (function () {
         : 'Opcional. Elas aparecem para refazer antes da próxima tarefa desta matéria. Se deixar em branco, dá para colar depois, na meta.';
     }
     function mostrarErradas() {
-      caixaErradas.hidden = !!existente || est.tipo === 'teoria' || Dados.modoDeEstudo(est.disciplinaId).modo !== 'revisao';
+      caixaErradas.hidden = !!existente || est.tipo === 'teoria' || est.linhas.some(function (l) { return l.pdf; });
       contarErradas();
     }
 
@@ -328,7 +328,7 @@ var Sessao = (function () {
       if (est.segundos <= 0) return mostrarErro('Informe o tempo de estudo.');
       var campos = { data: data.value, disciplinaId: est.disciplinaId, tipo: est.tipo, segundos: est.segundos, anotacao: anotacao.value, daMeta: travado };
       if (est.tipo === 'teoria') {
-        if (!est.resumo && !est.lei && Dados.progressoTeoria(est.disciplinaId).total && !est.aulaIds.length) return mostrarErro('Marque a(s) aula(s) estudada(s).');
+        if (!est.resumo && !est.lei && !Dados.ehGrupo(est.disciplinaId) && Dados.progressoTeoria(est.disciplinaId).total && !est.aulaIds.length) return mostrarErro('Marque a(s) aula(s) estudada(s).');
         campos.resumo = est.resumo;
         campos.lei = est.lei;
         campos.aulaIds = est.aulaIds;
@@ -649,7 +649,12 @@ var Sessao = (function () {
   }
 
   function areaQuestoes(est, redesenhar) {
-    var pastas = Dados.pastasDe(est.disciplinaId);
+    // Grupo de matérias: também os simulados e favoritadas que as matérias dele já tinham.
+    var pastas = [];
+    Dados.idsDaUnidade(est.disciplinaId).forEach(function (id, k) {
+      pastas = pastas.concat(k ? Dados.pastasDe(id).filter(function (p) { return (p.tipo === 'simulado' || p.tipo === 'favoritas') && Dados.cadernosDe(p.id).length; })
+        .map(function (p) { return { id: p.id, nome: p.nome + ' · ' + Dados.disciplina(id).nome }; }) : Dados.pastasDe(id));
+    });
     var total = el('div', { class: 'total-questoes' });
 
     function atualizarTotal() {

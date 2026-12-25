@@ -3047,3 +3047,20 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .rz-anki-txt { display: flex; flex-direction: column; } .rz-anki-txt small { font-size: 12px; color: var(--texto-3); }
 .rz-anki .btn { padding: 5px 11px; font-size: 12.5px; }
 .rz-anki-imp { font-size: 12.5px; font-weight: 700; padding: 0 6px; }
+
+/* ---------- Grupos de matérias e dependências ---------- */
+.tag-grupo, .tag-espera { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 99px; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; flex: none; }
+.tag-grupo { border: 1px solid var(--roxo-borda); background: var(--roxo-claro); color: var(--roxo-texto); cursor: pointer; } .tag-grupo:hover { border-color: var(--roxo); }
+.tag-espera { border: 1px solid var(--amarelo-borda); background: var(--amarelo-claro); color: var(--amarelo-texto); }
+.tag-grupo .icone, .tag-espera .icone { width: 12px; height: 12px; }
+.linha-teoria.presa .linha-nome, .linha-teoria.presa .bolinha { opacity: .6; }
+.separar-exatas { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--roxo-borda); border-radius: 14px; background: var(--roxo-claro); }
+.separar-exatas > .icone { width: 20px; height: 20px; color: var(--roxo-texto); flex: none; } .separar-exatas > div { flex: 1; min-width: 0; } .separar-exatas > div span { display: block; font-size: 13px; color: var(--texto-2); }
+.divisao-guia { margin-bottom: 8px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie); }
+.divisao-guia summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; list-style: none; } .divisao-guia summary::after { content: '▾'; color: var(--texto-3); } .divisao-guia[open] summary::after { transform: rotate(180deg); }
+.divisao-guia summary .data-fraca { margin-left: auto; } .divisao-guia ol { margin: 0; padding: 0 16px 12px 36px; font-size: 13.5px; line-height: 1.6; }
+.campos-teoria .opcao-check { display: flex; margin-top: 6px; } .campos-teoria .campo[hidden] { display: none; }
+.grupo-membros { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; font-weight: 400; color: var(--texto-3); } .grupo-membros > span { display: inline-flex; align-items: center; gap: 5px; } .grupo-membros .bolinha { width: 7px; height: 7px; }
+.ciclo-presas { display: flex; align-items: center; gap: 6px; margin: 8px 0; } .ciclo-presas .icone { flex: none; }
+.proxima-cantos { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; margin-left: auto; } .proxima-cantos:empty { display: none; } .proxima-cantos > .rz, .proxima-cantos > .rz-anki { margin-left: 0; }
+@media (max-width: 700px) { .separar-exatas { flex-wrap: wrap; } .separar-exatas > div { flex-basis: 80%; } .linha-teoria-cab { row-gap: 4px; } .proxima-cantos { margin-left: 0; justify-content: flex-start; } }

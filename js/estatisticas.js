@@ -536,7 +536,8 @@ var Estatisticas = (function () {
     var alvo = null;
     var arquivo = el('input', { type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true,
       onchange: function () { if (alvo) Teoria.importarIncidencia(alvo, banca, arquivo.files[0]); arquivo.value = ''; } });
-    var discs = Dados.disciplinas();
+    // A incidência é por matéria; de grupo, só aparece a que ele já tinha.
+    var discs = Dados.disciplinas().filter(function (d) { return !d.ehGrupo || Dados.incidencia(d.id, banca); });
     var faltam = discs.filter(function (d) { return !Dados.incidencia(d.id, banca); });
     return el('section', { class: 'painel' }, [
       el('div', { class: 'grafico-topo' }, [
@@ -622,7 +623,15 @@ var Estatisticas = (function () {
   //  - prioridade = erro ajustado × √(incidência ÷ mediana da matéria); sem incidência, só o erro ajustado;
   //  - assunto já revisto: com o histórico do mês da revisão importado, vale o desempenho de depois (5+ questões).
   // Cada item: { disciplinaId, chave, nome, codigo, caminho, feitas, acertos, erros, pctErro, ajustado, relevancia, prioridade, classe, revisto }
+  // Grupo de matérias: os pontos fracos dele e os das matérias que já estão nele, numa lista só.
   function pontosFracos(disciplinaId) {
+    var ids = disciplinaId ? Dados.idsDaUnidade(disciplinaId) : [], vistos = {};
+    if (ids.length < 2) return pontosFracosDe(disciplinaId);
+    return ids.reduce(function (r, id) { return r.concat(pontosFracosDe(id)); }, [])
+      .sort(function (a, b) { return b.prioridade - a.prioridade || b.erros - a.erros; })
+      .filter(function (t) { if (vistos[t.chave]) return false; vistos[t.chave] = true; t.disciplinaId = disciplinaId; return true; });
+  }
+  function pontosFracosDe(disciplinaId) {
     var lista = [];
     agregar({ importacao: '', disciplina: disciplinaId || '' }).forEach(function (d) {
       var media = d.feitas ? d.erros / d.feitas : 0;
@@ -656,8 +665,13 @@ var Estatisticas = (function () {
 
   // Números de um assunto no histórico (para mostrar os assuntos guardados na meta).
   function assunto(disciplinaId, chave) {
-    var d = agregar({ importacao: '', disciplina: disciplinaId })[0];
-    var t = d && d.mapa[chave];
+    var t = null;
+    Dados.idsDaUnidade(disciplinaId).some(function (id) {
+      var d = agregar({ importacao: '', disciplina: id })[0];
+      t = d && d.mapa[chave] || null;
+      if (t) disciplinaId = id;
+      return !!t;
+    });
     if (!t) return null;
     var r = relevanciaDa(disciplinaId);
     return { feitas: t.feitas, acertos: t.acertos, erros: t.erros, pctErro: t.feitas ? t.erros / t.feitas * 100 : 0, relevancia: r.tem ? r.pct(t) : null, classe: classificar(t) };

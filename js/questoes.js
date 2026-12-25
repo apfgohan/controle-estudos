@@ -14,7 +14,10 @@ var Questoes = (function () {
 
   // ---------- Lista de disciplinas ----------
   function renderLista(raiz) {
-    var lista = Dados.disciplinas();
+    // Matéria que já está num grupo tem as questões no grupo: só aparece aqui se tiver cadernos ou questões próprias.
+    var lista = Dados.disciplinas().filter(function (d) {
+      return Dados.materiaNoCiclo(d.id) === d.id || Dados.cadernosDaDisciplina(d.id).length || Dados.statsQuestoes(d.id).feitas;
+    });
 
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [
@@ -145,15 +148,7 @@ var Questoes = (function () {
     var aberta = !fechadas[p.id];
     var cadernos = Dados.cadernosDe(p.id);
     var sp = Dados.statsPasta(p.id);
-    // Favoritadas no Modo Leitura: a contagem da pasta é a das rodadas atuais (o histórico continua intacto).
-    if (favoritas && Dados.modoDeEstudo(d.id).modo === 'leitura') {
-      sp = { feitas: 0, acertos: 0 };
-      cadernos.forEach(function (c) {
-        var it = Dados.rodadaExibida(c.id);
-        if (it && it.rodada) { sp.feitas += it.rodada.feitas; sp.acertos += it.rodada.acertos; }
-      });
-      sp.pct = sp.feitas ? sp.acertos / sp.feitas * 100 : 0;
-    }
+
     var resumo = cadernos.length + (cadernos.length === 1 ? ' caderno' : ' cadernos') +
       (teoria ? ' de ' + Dados.blocosDe(d.id).length + ' blocos' : '') +
       (erros ? (function () { var g = Dados.gruposDeErros(d.id), n = g.normais.length + (g.final ? 1 : 0); return ' de ' + n + (n === 1 ? ' bateria de erros' : ' baterias de erros'); })() : '') +
@@ -167,7 +162,7 @@ var Questoes = (function () {
       el('div', { class: 'pasta-titulo' }, [
         el('span', { class: 'pasta-nome', text: p.nome }),
         teoria || erros ? UI.selo('Modo Leitura', 'info')
-          : favoritas ? UI.selo('Leitura e Revisão', 'sucesso')
+          : favoritas ? UI.selo('Modo Revisão', 'sucesso')
           : simulado || fracos ? UI.selo('Modo Revisão', 'sucesso')
           : UI.botaoEngrenagem(function () { editarPasta(d, p); }, 'Editar pasta')
       ]),
@@ -263,9 +258,9 @@ var Questoes = (function () {
     } else {
       var leitura = Dados.modoDeEstudo(d.id).modo === 'leitura';
       texto = leitura
-        ? 'Antes de cada novo bloco de teoria (do 2º em diante) vem uma rodada do caderno de dúvidas. Ao lançar, informe quantas questões o caderno tem naquele momento. A contagem aqui recomeça a cada rodada; o histórico não é apagado. O caderno de erradas 2x ou mais fica para o Modo Revisão.'
+        ? 'As favoritadas entram só no Modo Revisão. No Modo Leitura, o que volta são as questões erradas da tarefa anterior, pelos links que você cola ao lançar.'
         : 'Depois do simulado vêm as favoritadas: 2 metas do caderno de dúvidas e 1 do de erradas 2x ou mais. Como esses cadernos mudam sempre, cada sessão lançada com o caderno conta como 1 meta, com qualquer quantidade de questões. O Caderno de Resumo (questões antigas com comentários) é usado na etapa do resumo.';
-      var faltam = (leitura ? [Dados.GRUPO_FAVORITAS_LEITURA, 'anotacoes'] : Dados.ORDEM_FAVORITAS).filter(function (g) { return !Dados.cadernoFavorito(d.id, g); });
+      var faltam = (leitura ? [] : Dados.ORDEM_FAVORITAS).filter(function (g) { return !Dados.cadernoFavorito(d.id, g); });
       if (faltam.length) avisos.push('Falta cadastrar: ' + faltam.map(function (g) { return Dados.GRUPOS_FAVORITAS[g].toLowerCase(); }).join(' e ') + '.');
       var semGrupo = cadernos.filter(function (c) { return !c.grupo; });
       if (semGrupo.length) avisos.push('Cadernos sem grupo: ' + semGrupo.map(function (c) { return c.nome; }).join(', ') + ' (escolha na engrenagem).');
@@ -306,7 +301,7 @@ var Questoes = (function () {
     });
     return el('div', null, [
       el('div', { class: 'caderno-bloco', text: c.grupo === 'duvidas' ? 'Dúvidas' : c.grupo === 'erros2x' ? 'Errei 2x ou mais' : c.grupo === 'anotacoes' ? 'Caderno de Resumo' : 'Sem grupo' }),
-      c.grupo === 'erros2x' && Dados.modoDeEstudo(d.id).modo === 'leitura' ? el('span', { class: 'data-fraca', text: 'Entra só no Modo Revisão' }) : null,
+      Dados.modoDeEstudo(d.id).modo === 'leitura' ? el('span', { class: 'data-fraca', text: 'Entra só no Modo Revisão' }) : null,
       it && it.rodada ? el('span', { class: 'data-fraca', text: 'Rodada antes da teoria do ' + it.bloco.nome }) : null,
       it && it.rodada && it.rodada.vazia ? el('div', { class: 'data-fraca' }, ['Sem questões nesta rodada · ',
         el('button', { type: 'button', class: 'link', text: 'Desfazer', onclick: function () { Dados.marcarRodadaVazia(c.id, it.rodada.blocoId, false); App.atualizar(); } })]) : null,

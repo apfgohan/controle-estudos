@@ -119,7 +119,7 @@ var Previsao = (function () {
     });
     // O que já foi concluído: aulas de teoria (bloco sem aulas: a herança dos tópicos antigos) e etapas de questões.
     var feitas = etapasVazias();
-    Dados.blocosDe(d.id).forEach(function (b) {
+    if (!d.ehGrupo) Dados.blocosDe(d.id).forEach(function (b) {
       var as = Dados.aulasDe(b.id);
       feitas.teoria += as.length ? as.filter(function (a) { return a.concluido; }).length : b.herancaTeoria ? b.herancaTeoria.feitos : 0;
     });
@@ -316,8 +316,8 @@ var Previsao = (function () {
     var pendentes = materias.filter(function (x) { return x.horas > 0; });
     var r = {
       materias: materias,
-      total: materias.length,
-      emRevisao: materias.filter(function (x) { return x.modo === 'revisao'; }).length,
+      total: materias.filter(function (x) { return !x.d.ehGrupo; }).length,
+      emRevisao: materias.filter(function (x) { return x.modo === 'revisao' && !x.d.ehGrupo; }).length,
       horasRestantes: pendentes.reduce(function (s, x) { return s + x.horas; }, 0),
       vazio: !materias.length,
       concluido: !!materias.length && !pendentes.length,

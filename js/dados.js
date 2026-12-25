@@ -128,7 +128,7 @@ var Dados = (function () {
     if (!c) return;
     camposConcurso(c, campos);
     if (id === db.fases.atual) garantirPastasTeoria(db);
-    cacheRel = null;
+    cacheRel = null; cacheGrupos = null;
     salvar();
   }
   // O concurso ativo não pode ser excluído (volte a outra fase antes).
@@ -158,7 +158,7 @@ var Dados = (function () {
     db.fases.atual = novo;
     garantirPastasTeoria(db);
     dispensarAnotacoesAntigas();
-    cacheRel = null;
+    cacheRel = null; cacheGrupos = null;
     salvar();
   }
 
@@ -183,10 +183,10 @@ var Dados = (function () {
       e.disciplinas.forEach(function (d) { mapa[d.id] = id; });
       LISTAS_ESPACO.forEach(function (k) { db[k] = db[k].concat(e[k]); });
     });
-    mesclado = true; faseDaDisciplina = mapa; cacheRel = null;
+    mesclado = true; faseDaDisciplina = mapa; cacheRel = null; cacheGrupos = null;
     try { return fn(); } finally {
       LISTAS_ESPACO.forEach(function (k) { db[k] = guardado[k]; });
-      mesclado = false; faseDaDisciplina = null; cacheRel = null;
+      mesclado = false; faseDaDisciplina = null; cacheRel = null; cacheGrupos = null;
     }
   }
   function estaMesclado() { return mesclado; }
@@ -268,7 +268,7 @@ var Dados = (function () {
       d.migracoes = Object.assign({}, d.migracoes, { ordemMaterias: true });
       migrouAgora = true;
     }
-    cacheRel = null;
+    cacheRel = null; cacheGrupos = null;
     return d;
   }
 
@@ -366,7 +366,7 @@ var Dados = (function () {
   function salvar() {
     if (simulando) return; // reavaliação de metas antigas: o plano é refeito com parte dos estudos, nada é gravado
     if (mesclado) { console.warn('Gravação ignorada durante a visão de todas as fases'); return; }
-    cacheRel = null;
+    cacheRel = null; cacheGrupos = null;
     db.atualizadoEm = Date.now();
     gravarNoNavegador();
     if (window.Armazenamento) Armazenamento.agendar();
@@ -425,15 +425,155 @@ var Dados = (function () {
 
   // ---------- Disciplinas ----------
   // Na ordem de importância definida no Controle de Teoria (arrastando as matérias); vale para todas as abas.
+  // Inclui os grupos de matérias que já valem (ver "Grupos de matérias"); sem eles, use materias().
   function disciplinas() {
-    return db.disciplinas.slice().sort(function (a, b) {
-      return (a.ordem || 0) - (b.ordem || 0) || a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' });
+    return db.disciplinas.filter(function (d) { return !d.ehGrupo || grupoAtivo(d.id); }).sort(function (a, b) {
+      return ordemDe(a) - ordemDe(b) || a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' });
     });
+  }
+  // O grupo aparece logo antes da primeira matéria dele.
+  function ordemDe(d) {
+    if (!d.ehGrupo) return d.ordem || 0;
+    var ms = db.disciplinas.filter(function (x) { return x.grupoId === d.id; });
+    return ms.length ? ms.reduce(function (m, x) { return Math.min(m, x.ordem || 0); }, Infinity) - 0.5 : d.ordem || 0;
+  }
+  function materias() { return disciplinas().filter(function (d) { return !d.ehGrupo; }); }
+
+  // ---------- Grupos de matérias e dependências ----------
+  // Grupo: um registro de disciplina com ehGrupo (cadernos, sessões e voltas do Modo Revisão próprios), que só existe na
+  // revisão. As matérias dele têm grupoId e continuam separadas na teoria; cada uma entra no grupo quando termina o Modo
+  // Leitura. O grupo vale com 2 matérias terminadas; "fixo" = já existia como matéria (Exatas) e vale sempre.
+  // Dependência: depoisDe = a matéria que precisa terminar o Modo Leitura antes desta começar a teoria.
+  var cacheGrupos = null; // { id do grupo: vale? }; zera a cada gravação
+  function ehGrupo(id) { var d = disciplina(id); return !!(d && d.ehGrupo); }
+  function grupos() { return db.disciplinas.filter(function (d) { return d.ehGrupo; }); }
+  function leituraTerminada(id) { return modoDeEstudo(id).modo === 'revisao'; }
+  function membrosDoGrupo(id) { return db.disciplinas.filter(function (d) { return d.grupoId === id && !d.ehGrupo; }).sort(porOrdem); }
+  // As que já terminaram o Modo Leitura (são estudadas pelo grupo).
+  function membrosFundidos(id) { return membrosDoGrupo(id).filter(function (d) { return leituraTerminada(d.id); }); }
+  function grupoAtivo(id) {
+    var g = disciplina(id);
+    if (!g || !g.ehGrupo) return false;
+    if (g.fixo) return true;
+    if (simulando) return membrosFundidos(id).length >= 2;
+    if (!cacheGrupos) cacheGrupos = {};
+    if (cacheGrupos[id] == null) cacheGrupos[id] = membrosFundidos(id).length >= 2;
+    return cacheGrupos[id];
+  }
+  // Quem representa a matéria no ciclo: o grupo, se ela já está nele; senão, ela mesma.
+  function materiaNoCiclo(id) {
+    var d = disciplina(id);
+    return d && d.grupoId && grupoAtivo(d.grupoId) && leituraTerminada(id) ? d.grupoId : id;
+  }
+  // Ids cujos dados contam juntos na revisão: o grupo e as matérias que já estão nele; matéria comum, só ela.
+  function idsDaUnidade(id) { return ehGrupo(id) ? [id].concat(membrosFundidos(id).map(function (d) { return d.id; })) : [id]; }
+  // A matéria que ainda segura esta (null = liberada). Quem já começou a teoria não é bloqueada.
+  function bloqueio(id) {
+    var d = disciplina(id), antes = d && d.depoisDe ? disciplina(d.depoisDe) : null;
+    if (!antes || leituraTerminada(antes.id) || leituraTerminada(id) || comecouTeoria(id)) return null;
+    return antes;
+  }
+  // Matérias que podem ser escolhidas em "só começar depois de" (sem formar um círculo).
+  function possiveisAntes(id) {
+    return materias().filter(function (x) {
+      for (var y = x, n = 0; y && n < 50; y = y.depoisDe ? disciplina(y.depoisDe) : null, n++) if (y.id === id) return false;
+      return true;
+    });
+  }
+  function definirDependencia(id, antesId) {
+    var d = disciplina(id);
+    if (!d) return;
+    if (antesId && possiveisAntes(id).some(function (x) { return x.id === antesId; })) d.depoisDe = antesId; else delete d.depoisDe;
+    salvar();
+  }
+  function criarGrupo(nome, modelo) {
+    var g = { id: novoId(), nome: nome, cor: modelo && modelo.cor || '#8a63d2', peso: 1, ehGrupo: true, anotacoesVisto: true, errosTodosVisto: true, pdfRegraVisto: true, ordem: proximaOrdem(db.disciplinas) };
+    if (modelo && modelo.simulados) g.simulados = Object.assign({}, modelo.simulados);
+    db.disciplinas.push(g);
+    garantirPastasTeoria(db);
+    salvar();
+    return g;
+  }
+  // grupoId vazio = tira do grupo. Grupo que ficou sem matérias e nunca foi usado é apagado.
+  function definirGrupo(id, grupoId) {
+    var d = disciplina(id), antigo = d && d.grupoId;
+    if (!d || d.ehGrupo) return;
+    if (grupoId && ehGrupo(grupoId)) d.grupoId = grupoId; else delete d.grupoId;
+    cacheGrupos = null;
+    if (antigo && antigo !== d.grupoId && !membrosDoGrupo(antigo).length && !disciplina(antigo).fixo &&
+      !cadernosDaDisciplina(antigo).length && !sessoesDe(antigo).length) excluirDisciplina(antigo);
+    salvar();
+  }
+
+  // Matérias de Exatas, na divisão de blocos do Guia Regular Fiscal 4.0 (uma aula por assunto do bloco).
+  var EXATAS_GUIA = [
+    { nome: 'Matemática Financeira', cor: '#8a63d2', re: /matematica financeira/, blocos: [
+      ['Juros simples. Montante e juros. Taxa real e taxa efetiva. Taxas equivalentes.'],
+      ['Juros compostos. Montante e juros. Taxa real e taxa efetiva. Taxas equivalentes.'],
+      ['Capitais equivalentes. Capitalização contínua.'],
+      ['Descontos: simples, composto. Desconto racional e desconto comercial.'],
+      ['Amortizações. Sistema francês. Sistema de amortização constante. Sistema misto.'],
+      ['Análise de Investimentos.']] },
+    { nome: 'Estatística', cor: '#b07ae0', re: /estatistica/, blocos: [
+      ['Conceitos e Formas de Apresentação de Dados.', 'Medidas de Posição.'],
+      ['Medidas de Dispersão.', 'Assimetria e outros temas de Estatística Descritiva.'],
+      ['Técnicas de Contagem e Análise Combinatória.', 'Probabilidade. Conceito, espaço amostral, axiomas.'],
+      ['Distribuições Discretas: Bernoulli, Binomial, Poisson, Geométrica.'],
+      ['Distribuições Contínuas: Uniforme, Normal, Exponencial, T de Student, Qui-quadrado e F-Snedecor.'],
+      ['Amostragem.', 'Intervalos de confiança.'],
+      ['Testes de Hipóteses.'],
+      ['Correlação e Regressão Linear.']] },
+    { nome: 'Raciocínio Lógico', cor: '#6f86e0', re: /raciocinio logico/, blocos: [
+      ['Proposições: Definição, Reconhecimento, Princípios Lógicos.', 'Operadores Lógicos. Tabela Verdade.', 'Tautologia, Contradição e Contingência.', 'Equivalências Lógicas.'],
+      ['Argumentos - métodos decorrentes da tabela verdade.', 'Diagramas lógicos.'],
+      ['Raciocínio Crítico.', 'Argumentos Indutivos, argumentos por abdução. Falácias.'],
+      ['Associação de informações.', 'Exercícios de "verdade/mentira".'],
+      ['Lógica de primeira ordem.', 'Sequências de números, figuras, letras e palavras.', 'Orientação no plano, no espaço e no tempo.'],
+      ['Conjuntos e suas operações, diagramas.', 'Números inteiros, racionais e reais e suas operações.'],
+      ['Porcentagem. Juros.', 'Proporcionalidade direta e inversa.'],
+      ['Problemas aritméticos, geométricos e matriciais.']] }
+  ];
+  function acharMateria(re) { return db.disciplinas.filter(function (d) { return !d.ehGrupo && re.test(chaveNome(d.nome)); })[0] || null; }
+  // A matéria "Exatas" ainda inteira (null = já separada, dispensada ou não existe).
+  function exatasParaSeparar() { return db.migracoes.exatasSeparadas ? null : acharMateria(/^exatas$/); }
+  function dispensarSeparacaoExatas() { db.migracoes.exatasSeparadas = true; salvar(); }
+  // Exatas vira o grupo (mantém cadernos, sessões e voltas) e as 3 matérias entram com a teoria já concluída, sem XP.
+  function separarExatas() {
+    var ex = exatasParaSeparar();
+    if (!ex) return null;
+    var antigas = [], novas = [], ordem = ex.ordem || 0;
+    blocosDe(ex.id).forEach(function (b) { antigas = antigas.concat(b.materiais || []); });
+    ex.ehGrupo = true; ex.fixo = true; delete ex.depoisDe; delete ex.grupoId;
+    EXATAS_GUIA.forEach(function (m, i) {
+      var d = acharMateria(m.re), velha = antigas.filter(function (a) { return m.re.test(chaveNome(a.nome)); })[0];
+      if (!d) {
+        var data = velha && velha.dataConclusao || UI.hoje();
+        d = { id: novoId(), nome: m.nome, cor: m.cor, peso: ex.peso || 1, modo: 'revisao', anotacoesVisto: true, errosTodosVisto: true, pdfRegraVisto: true, ordem: ordem + (i + 1) / 10 };
+        db.disciplinas.push(d);
+        m.blocos.forEach(function (aulas, k) {
+          db.blocos.push({
+            id: novoId(), disciplinaId: d.id, nome: 'Bloco ' + String(k + 1).padStart(2, '0'), ordem: k + 1,
+            materiais: aulas.map(function (nome) { return { id: novoId(), concluido: true, dataConclusao: data, herdado: true, tipo: 'pdf', nome: nome, curso: 'Estratégia', link: '', paginas: 60 }; }),
+            herancaTeoria: { concluida: true, iniciada: true, data: data, qtd: aulas.length, feitos: aulas.length }
+          });
+        });
+      }
+      d.grupoId = ex.id;
+      novas.push(d);
+      // O histórico do TEC desse nome, que estava em Exatas, passa para a matéria (o grupo soma as três).
+      db.importacoes.forEach(function (imp) { imp.disciplinas.forEach(function (x) { if (x.disciplinaId === ex.id && m.re.test(chaveNome(x.nomePlanilha))) x.disciplinaId = d.id; }); });
+      for (var ap in db.apelidos) if (db.apelidos[ap] === ex.id && m.re.test(chaveNome(ap))) db.apelidos[ap] = d.id;
+    });
+    db.disciplinas.filter(function (d) { return !d.ehGrupo; }).sort(porOrdem).forEach(function (d, i) { d.ordem = i + 1; });
+    garantirPastasTeoria(db);
+    db.migracoes.exatasSeparadas = true;
+    salvar();
+    return { grupo: ex, materias: novas };
   }
   // Põe a matéria na posição "pos" (0 = a mais importante) e renumera as outras.
   function moverDisciplina(id, pos) {
-    var lista = disciplinas(), d = disciplina(id);
-    if (!d) return;
+    var lista = materias(), d = disciplina(id);
+    if (!d || d.ehGrupo) return;
     lista = lista.filter(function (x) { return x.id !== id; });
     pos = Math.max(0, Math.min(lista.length, pos));
     lista.splice(pos, 0, d);
@@ -488,6 +628,8 @@ var Dados = (function () {
     var d = disciplina(disciplinaId);
     var plano = planoTeoria(disciplinaId);
     var escolhido = !!(d && d.modo === 'revisao');
+    // Grupo de matérias só existe no Modo Revisão (ao reavaliar metas antigas vale o plano que ele tinha como matéria).
+    if (d && d.ehGrupo && !simulando) return { modo: 'revisao', escolhido: false, leituraConcluida: true, plano: plano };
     return {
       modo: plano.concluido || escolhido ? 'revisao' : 'leitura',
       escolhido: escolhido && !plano.concluido,
@@ -515,6 +657,7 @@ var Dados = (function () {
     db.ciclo.itens = db.ciclo.itens.filter(function (i) { return i.disciplinaId !== id; });
     if (db.ciclo.posicaoAtual >= db.ciclo.itens.length) db.ciclo.posicaoAtual = 0;
     remover('disciplinas', function (d) { return d.id === id; });
+    db.disciplinas.forEach(function (d) { if (d.grupoId === id) delete d.grupoId; if (d.depoisDe === id) delete d.depoisDe; });
     if (window.ResumosDados) ResumosDados.apagar(id).catch(function (e) { console.error(e); });
     salvar();
   }
@@ -1092,10 +1235,12 @@ var Dados = (function () {
     for (var passo = 1; passo <= N; passo++) {
       if (passo <= N) {
         var pb = progresso[passo - 1];
+        // Desde dez/2026 o Modo Leitura não tem mais favoritadas (no lugar, as erradas da tarefa anterior); a regra antiga só
+        // vale ao reavaliar metas antigas.
         // Antes de iniciar um novo bloco (do 2º em diante), uma rodada das favoritadas de dúvida. Se a teoria do bloco já
         // começou, a rodada não é mais recomendada (mas continua aparecendo se foi concluída). As erradas 2x+ ficam para o
         // Modo Revisão: no Modo Leitura só aparecem as rodadas concluídas antes dessa regra, para não apagar o que foi feito.
-        if (passo > 1) ORDEM_FAVORITAS.forEach(function (g) {
+        if (simulando && passo > 1) ORDEM_FAVORITAS.forEach(function (g) {
           var cf = cadernoFavorito(disciplinaId, g);
           var rod = cf ? rodadaFavorita(cf.id, pb.bloco.id) : null;
           // A rodada aparece no fim da linha anterior (passo - 1): só nas linhas sem bateria de erros (dez/2026).
@@ -1272,6 +1417,10 @@ var Dados = (function () {
     var ps = pastaSimulado(disciplinaId);
     var cfg = simuladosDe(disciplinaId), minimo = cfg.questoes, porProva = cfg.sistema === 'prova';
     var simulados = ps ? cadernosDe(ps.id) : [];
+    // Grupo de matérias: entram também os simulados que as matérias dele já tinham (e as favoritadas, enquanto o grupo não tiver as suas).
+    var doGrupo = idsDaUnidade(disciplinaId).slice(1);
+    doGrupo.forEach(function (id) { var p = pastaSimulado(id); if (p) simulados = simulados.concat(cadernosDe(p.id)); });
+    function favoritaDe(g) { return cadernoFavorito(disciplinaId, g) || doGrupo.map(function (id) { return cadernoFavorito(id, g); }).filter(Boolean)[0] || null; }
     var ORDEM_TIPO = { fiscal: 1, controle: 2, todas: 3 };
     // Fila de simulados: por área, do mais específico para o mais amplo (sem tipo vem antes, como era); por prova, na ordem da lista.
     function fila() {
@@ -1279,7 +1428,7 @@ var Dados = (function () {
         return (porProva ? 0 : (ORDEM_TIPO[a.tipoSimulado] || 0) - (ORDEM_TIPO[b.tipoSimulado] || 0)) || (a.ordem || 0) - (b.ordem || 0);
       });
     }
-    var fav = { duvidas: cadernoFavorito(disciplinaId, 'duvidas'), erros2x: cadernoFavorito(disciplinaId, 'erros2x') };
+    var fav = { duvidas: favoritaDe('duvidas'), erros2x: favoritaDe('erros2x') };
     // Candidatos já ordenados pela prioridade (erro ajustado × relevância); os revistos ficam de fora até o mês seguinte.
     var fracos = (window.Estatisticas ? Estatisticas.pontosFracos(disciplinaId) : []).filter(function (t) { return !t.revisto; });
     var guardada = db.metaFracos[disciplinaId] || null;
@@ -1292,7 +1441,14 @@ var Dados = (function () {
     var sessoesEtapa = []; // ids das sessões lançadas desde que a etapa atual começou
     var historico = []; // etapas já concluídas: { rodada, tipo, caderno?, questoes?, assuntos?, meta? }
     // Cadernos automáticos (pontos fracos, resumo) só para matéria que está de fato no Modo Revisão.
-    var podeCriar = !mesclado && !simulando && modoDeEstudo(disciplinaId).modo === 'revisao';
+    var podeCriar = !mesclado && !simulando && modoDeEstudo(disciplinaId).modo === 'revisao' && materiaNoCiclo(disciplinaId) === disciplinaId;
+    // O que já foi feito dos simulados das matérias antes de elas entrarem no grupo.
+    if (doGrupo.length) {
+      db.sessoes.forEach(function (s) {
+        if (doGrupo.indexOf(s.disciplinaId) >= 0) (s.cadernos || []).forEach(function (l) { if (l.cadernoId) acum[l.cadernoId] = (acum[l.cadernoId] || 0) + (l.acertos || 0) + (l.erros || 0); });
+      });
+      simulados.forEach(function (c) { if (c.totalQuestoes > 0 && (acum[c.id] || 0) >= c.totalQuestoes) concluidos[c.id] = true; });
+    }
 
     // Simulados que a sessão completou (questões lançadas alcançam o total). Só contam na volta se a etapa for a de simulado.
     function marcarSimulados() {
@@ -1389,7 +1545,7 @@ var Dados = (function () {
       });
     }
     // Resumo: o Caderno de Resumo (grupo "anotacoes" das favoritadas) é criado quando a etapa chega, se não existir.
-    var cadResumo = cadernoFavorito(disciplinaId, 'anotacoes');
+    var cadResumo = favoritaDe('anotacoes');
     if (est.etapa === 'resumo' && !cadResumo && podeCriar) {
       var pf = pastaFavoritas(disciplinaId);
       if (pf) cadResumo = criarCaderno(pf.id, { nome: GRUPOS_FAVORITAS.anotacoes, grupo: 'anotacoes' });
@@ -1451,8 +1607,9 @@ var Dados = (function () {
   // { unidade, qtd (0 = total desconhecido), feitas, certas, erradas, segundos, assuntos: [{ nome, sub }] }. Tudo sai das sessões lançadas.
   function andamentoMeta(disciplinaId) {
     var m = modoDeEstudo(disciplinaId), r = { unidade: 'questoes', qtd: 0, feitas: 0, certas: 0, erradas: 0, segundos: 0, assuntos: [] };
+    var unidade = idsDaUnidade(disciplinaId);
     function ordenadas() {
-      return db.sessoes.filter(function (s) { return s.disciplinaId === disciplinaId; }).sort(function (a, b) {
+      return db.sessoes.filter(function (s) { return unidade.indexOf(s.disciplinaId) >= 0; }).sort(function (a, b) {
         return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1);
       });
     }
@@ -1613,13 +1770,17 @@ var Dados = (function () {
   // Um assunto revisto no mês M fica fora das recomendações até chegar o histórico do mês M (importado no mês
   // seguinte). Aí volta a ser avaliado: se continuar fraco, pode ser recomendado de novo.
   function revisto(disciplinaId, chave) {
-    var m = db.revistos[disciplinaId + '|' + chave];
+    var m = registroRevisto(disciplinaId, chave);
     if (!m) return null;
     var mes = String(m.data || '').slice(0, 7);
     return db.importacoes.some(function (i) { return mesImportacao(i) >= mes; }) ? null : m;
   }
   // Marca guardada (mesmo vencida): para avaliar o assunto só com o histórico de depois da revisão.
-  function registroRevisto(disciplinaId, chave) { return db.revistos[disciplinaId + '|' + chave] || null; }
+  // Matéria de um grupo: vale também a marca feita no grupo, que é quem lança as revisões.
+  function registroRevisto(disciplinaId, chave) {
+    var d = disciplina(disciplinaId);
+    return db.revistos[disciplinaId + '|' + chave] || (d && d.grupoId && db.revistos[d.grupoId + '|' + chave]) || null;
+  }
 
   function marcarRevisto(disciplinaId, chave, marcado, data) {
     var k = disciplinaId + '|' + chave;
@@ -1653,7 +1814,7 @@ var Dados = (function () {
     return s;
   }
 
-  // ---------- Erradas da tarefa anterior (Modo Revisão) ----------
+  // ---------- Erradas da tarefa anterior (Modo Revisão e, desde dez/2026, Modo Leitura) ----------
   // Os links das questões erradas numa tarefa do Modo Revisão (simulado, favoritadas, pontos fracos) são refeitos antes da
   // tarefa seguinte da matéria. Errou de novo: volta antes da próxima. Comum a todas as fases (ids de matéria são únicos).
   // db.refazer.itens: 'disciplinaId|numero' -> { d, num, link, sessaoId, criadoEm, u, tent: [{ t, ok }], fora }
@@ -1667,14 +1828,15 @@ var Dados = (function () {
   function linkQuestaoTec(num) { return 'https://www.tecconcursos.com.br/questoes/' + num; }
   // Última tarefa de questões lançada da matéria (o que separa uma "rodada" de erradas da seguinte).
   function ultimaTarefaQuestoes(disciplinaId) {
-    var u = null;
+    var u = null, ids = idsDaUnidade(disciplinaId);
     db.sessoes.forEach(function (s) {
-      if (s.disciplinaId !== disciplinaId || s.tipo === 'teoria' || s.tipo === 'anki' || !(s.cadernos || []).length) return;
+      if (ids.indexOf(s.disciplinaId) < 0 || s.tipo === 'teoria' || s.tipo === 'anki' || !(s.cadernos || []).some(function (l) { return !l.pdf; })) return;
       if (!u || (s.criadoEm || 0) > (u.criadoEm || 0)) u = s;
     });
     return u;
   }
-  function errosDaSessao(s) { return (s && s.cadernos || []).reduce(function (n, l) { return n + (Number(l.erros) || 0); }, 0); }
+  // Questões do PDF não têm link no TEC: elas são refeitas na etapa "Erradas do PDF".
+  function errosDaSessao(s) { return (s && s.cadernos || []).reduce(function (n, l) { return n + (l.pdf ? 0 : Number(l.erros) || 0); }, 0); }
   function adicionarErradas(disciplinaId, sessaoId, texto) {
     var nums = numerosTec(texto), agora = Date.now(), novas = 0;
     nums.forEach(function (n) {
@@ -1696,10 +1858,10 @@ var Dados = (function () {
   //  pendente = ainda não refeita nesta rodada (nova, ou errada de novo numa rodada anterior);
   //  feita = refeita nesta rodada (ok = acertou). As acertadas em rodadas anteriores saem da lista.
   function erradasParaRefazer(disciplinaId) {
-    var ult = ultimaTarefaQuestoes(disciplinaId), corte = ult ? ult.criadoEm || 0 : 0, lista = [];
+    var ult = ultimaTarefaQuestoes(disciplinaId), corte = ult ? ult.criadoEm || 0 : 0, lista = [], ids = idsDaUnidade(disciplinaId);
     Object.keys(db.refazer.itens).forEach(function (k) {
       var x = db.refazer.itens[k];
-      if (x.d !== disciplinaId || x.fora) return;
+      if (ids.indexOf(x.d) < 0 || x.fora) return;
       var reais = x.tent.filter(function (t) { return !t.nova; }), u = reais[reais.length - 1];
       var nestaRodada = u && u.t > corte;
       if (u && u.ok && !nestaRodada && x.tent[x.tent.length - 1] === u) return; // acertou antes desta rodada: resolvida
@@ -1719,9 +1881,9 @@ var Dados = (function () {
   function dispensarErradas(sessaoId) { db.refazer.dispensadas[sessaoId] = Date.now(); salvar(); }
   // A última tarefa teve erros e ainda não há links dela (nem a decisão de não colar): pede os links.
   function erradasSemLinks(disciplinaId) {
-    var s = ultimaTarefaQuestoes(disciplinaId), n = errosDaSessao(s);
+    var s = ultimaTarefaQuestoes(disciplinaId), n = errosDaSessao(s), ids = idsDaUnidade(disciplinaId);
     if (!s || !n || db.refazer.dispensadas[s.id]) return null;
-    var tem = Object.keys(db.refazer.itens).some(function (k) { var x = db.refazer.itens[k]; return x.sessaoId === s.id || (x.d === disciplinaId && (x.criadoEm || 0) >= (s.criadoEm || 0)); });
+    var tem = Object.keys(db.refazer.itens).some(function (k) { var x = db.refazer.itens[k]; return x.sessaoId === s.id || (ids.indexOf(x.d) >= 0 && (x.criadoEm || 0) >= (s.criadoEm || 0)); });
     return tem ? null : { sessao: s, erros: n };
   }
 
@@ -1946,7 +2108,7 @@ var Dados = (function () {
   }
   // Próximas matérias em teoria fora do ciclo, pela importância ("Estou vendo" antes de "Ainda não comecei").
   function proximasDaTeoria(ids, quantas) {
-    var fora = disciplinas().filter(function (d) { return ids.indexOf(d.id) < 0 && modoDeEstudo(d.id).modo === 'leitura'; }).map(function (d) { return d.id; });
+    var fora = materias().filter(function (d) { return ids.indexOf(d.id) < 0 && modoDeEstudo(d.id).modo === 'leitura' && !bloqueio(d.id); }).map(function (d) { return d.id; });
     return ordemImportancia(fora).slice(0, Math.max(0, quantas));
   }
 
@@ -1955,18 +2117,26 @@ var Dados = (function () {
   function ajustarCicloAuto() {
     var c = db.ciclo;
     if (!c || !c.itens || !c.itens.length) return false;
-    var mud = mudancasDeModo();
-    if (!mud.length) return false;
     var antes = {}, ids = [];
-    c.itens.forEach(function (x) { if (disciplina(x.disciplinaId)) { antes[x.disciplinaId] = (antes[x.disciplinaId] || 0) + 1; if (ids.indexOf(x.disciplinaId) < 0) ids.push(x.disciplinaId); } });
+    c.itens.forEach(function (x) { if (disciplina(x.disciplinaId)) antes[x.disciplinaId] = (antes[x.disciplinaId] || 0) + 1; });
+    var enc = encaixarNoCiclo(), mud = mudancasDeModo();
+    if (!mud.length && !enc) return false;
+    enc = enc || { fundidas: [], sairam: [] };
+    c.itens.forEach(function (x) { if (disciplina(x.disciplinaId) && ids.indexOf(x.disciplinaId) < 0) ids.push(x.disciplinaId); });
     var emTeoria = ids.filter(function (id) { return modoDeEstudo(id).modo === 'leitura'; }).length;
-    var entram = proximasDaTeoria(ids, MATERIAS_TEORIA_CICLO - emTeoria);
+    var entram = mud.length || enc.sairam.length ? proximasDaTeoria(ids, MATERIAS_TEORIA_CICLO - emTeoria) : [];
     atualizarCicloPorModo(entram);
     var depois = {};
     c.itens.forEach(function (x) { depois[x.disciplinaId] = (depois[x.disciplinaId] || 0) + 1; });
-    function item(id, de) { return { id: id, nome: disciplina(id).nome, de: de || 0, vezes: depois[id] || 0 }; }
+    function item(id, de) {
+      var r = { id: id, nome: disciplina(id).nome, de: de || 0, vezes: depois[id] || 0 }, g = materiaNoCiclo(id);
+      if (g !== id) r.grupo = disciplina(g).nome;
+      return r;
+    }
     c.ajuste = {
       em: Date.now(),
+      fundidas: enc.fundidas.map(function (id) { var r = item(id, antes[id]); r.membros = membrosFundidos(id).map(function (d) { return d.nome; }); return r; }),
+      sairam: enc.sairam.map(function (x) { var r = item(x.id, antes[x.id]); r.espera = x.espera; return r; }),
       finalizadas: mud.filter(function (x) { return x.para === 'revisao'; }).map(function (x) { return item(x.id, antes[x.id]); }),
       voltaram: mud.filter(function (x) { return x.para !== 'revisao'; }).map(function (x) { return item(x.id, antes[x.id]); }),
       entram: entram.map(function (id) { return item(id, 0); }),
@@ -1975,6 +2145,39 @@ var Dados = (function () {
     };
     salvar();
     return true;
+  }
+  // Troca no ciclo as matérias que já estão num grupo pela vaga do grupo e tira as que esperam outra matéria. Grupo que
+  // deixou de valer dá lugar às matérias dele. Devolve { fundidas: [grupos], sairam: [{ id, espera }] } ou null.
+  function encaixarNoCiclo() {
+    var c = db.ciclo, r = { fundidas: [], sairam: [] }, novos = [], pos = null, mudou = false;
+    function tem(id) { return novos.some(function (x) { return x.disciplinaId === id; }) || c.itens.some(function (x) { return x.disciplinaId === id; }); }
+    c.itens.forEach(function (x, i) {
+      if (i === c.posicaoAtual) pos = novos.length;
+      var id = x.disciplinaId, alvos = [id], b = bloqueio(id);
+      if (!disciplina(id)) { novos.push(x); return; }
+      if (b) {
+        alvos = [];
+        if (!r.sairam.some(function (y) { return y.id === id; })) r.sairam.push({ id: id, espera: b.nome });
+      } else if (ehGrupo(id) && !grupoAtivo(id)) alvos = membrosFundidos(id).map(function (d) { return d.id; }).filter(function (m) { return !tem(m); });
+      else if (materiaNoCiclo(id) !== id) {
+        alvos = [materiaNoCiclo(id)];
+        if (r.fundidas.indexOf(alvos[0]) < 0) r.fundidas.push(alvos[0]);
+        if (tem(alvos[0])) alvos = [];
+      }
+      if (alvos.length === 1 && alvos[0] === id) { novos.push(x); return; }
+      mudou = true;
+      alvos.forEach(function (a, k) { novos.push({ id: k ? novoId() : x.id, disciplinaId: a, minutosPlanejados: x.minutosPlanejados || 0 }); });
+    });
+    if (!mudou) return null;
+    c.itens = novos;
+    c.posicaoAtual = novos.length ? (pos || 0) % novos.length : 0;
+    if (c.materias) {
+      var ms = [];
+      c.materias.forEach(function (id) { id = materiaNoCiclo(id); if (!bloqueio(id) && ms.indexOf(id) < 0) ms.push(id); });
+      c.materias = ms;
+    }
+    salvar();
+    return r;
   }
   function dispensarAjusteCiclo() { if (db.ciclo.ajuste) { delete db.ciclo.ajuste; salvar(); } }
 
@@ -2072,7 +2275,7 @@ var Dados = (function () {
   function materiasForaDoCiclo() {
     var dentro = {};
     db.ciclo.itens.forEach(function (x) { dentro[x.disciplinaId] = true; });
-    return disciplinas().filter(function (d) { return !dentro[d.id] && modoDeEstudo(d.id).modo === 'leitura'; });
+    return materias().filter(function (d) { return !dentro[d.id] && modoDeEstudo(d.id).modo === 'leitura' && !bloqueio(d.id); });
   }
 
   // Ajusta o ciclo aos modos atuais (e inclui matérias, se pedido), mantendo a matéria da vez na posição atual.
@@ -2211,9 +2414,12 @@ var Dados = (function () {
   }
 
   // Totais de questões da disciplina (inclui sessões de cadernos já excluídos).
-  function statsQuestoes(disciplinaId) {
+  // junto: no grupo de matérias, soma também as das matérias que estão nele.
+  function statsQuestoes(disciplinaId, junto) {
     var itens = [];
-    sessoesDe(disciplinaId, 'questoes').forEach(function (s) { itens = itens.concat(s.cadernos || []); });
+    (junto ? idsDaUnidade(disciplinaId) : [disciplinaId]).forEach(function (id) {
+      sessoesDe(id, 'questoes').forEach(function (s) { itens = itens.concat(s.cadernos || []); });
+    });
     return somarQuestoes(itens);
   }
 
@@ -2246,8 +2452,10 @@ var Dados = (function () {
 
   // Progresso da teoria: pelas aulas concluídas.
   function progressoTeoria(disciplinaId) {
-    var as = [];
-    blocosDe(disciplinaId).forEach(function (b) { as = as.concat(aulasDe(b.id)); });
+    var as = [], ms = ehGrupo(disciplinaId) ? membrosFundidos(disciplinaId) : []; // grupo: a teoria das matérias dele
+    (ms.length ? ms.map(function (d) { return d.id; }) : [disciplinaId]).forEach(function (id) {
+      blocosDe(id).forEach(function (b) { as = as.concat(aulasDe(b.id)); });
+    });
     var feitos = as.filter(function (a) { return a.concluido; }).length;
     return { feitos: feitos, total: as.length, pct: as.length ? (feitos / as.length) * 100 : 0 };
   }
@@ -2494,6 +2702,8 @@ var Dados = (function () {
   }
 
   // ---------- Aulas do bloco (guardadas em bloco.materiais; uma aula pode cobrir vários assuntos) ----------
+  // Todos os blocos de teoria, menos os antigos de matéria que virou grupo (a teoria está nas matérias dele).
+  function blocosDeTeoria() { return db.blocos.filter(function (b) { return !ehGrupo(b.disciplinaId); }); }
   function aulasDe(blocoId) { var b = bloco(blocoId); return b ? (b.materiais || []) : []; }
   // { aula, bloco } de uma aula pelo id.
   function aula(id) {
@@ -2594,7 +2804,7 @@ var Dados = (function () {
   // Depois de lançar páginas: o PDF que chegou ao total fica concluído.
   function concluirLidas(aulaIds, data) {
     var mudou = false;
-    cacheRel = null;
+    cacheRel = null; cacheGrupos = null;
     (aulaIds || []).forEach(function (id) {
       var x = aula(id); if (!x || x.aula.concluido) return;
       var l = leituraAula(x.aula);
@@ -2790,7 +3000,10 @@ var Dados = (function () {
     salvar: salvar, substituir: substituir,
     novoId: novoId,
     porOrdem: porOrdem,
-    disciplinas: disciplinas, disciplina: disciplina,
+    disciplinas: disciplinas, disciplina: disciplina, materias: materias,
+    ehGrupo: ehGrupo, grupos: grupos, grupoAtivo: grupoAtivo, membrosDoGrupo: membrosDoGrupo, membrosFundidos: membrosFundidos, materiaNoCiclo: materiaNoCiclo,
+    idsDaUnidade: idsDaUnidade, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
+    EXATAS_GUIA: EXATAS_GUIA, acharMateria: acharMateria, exatasParaSeparar: exatasParaSeparar, separarExatas: separarExatas, dispensarSeparacaoExatas: dispensarSeparacaoExatas, blocosDeTeoria: blocosDeTeoria,
     criarDisciplina: criarDisciplina, atualizarDisciplina: atualizarDisciplina, excluirDisciplina: excluirDisciplina, moverDisciplina: moverDisciplina,
     modoDeEstudo: modoDeEstudo,
     blocosDe: blocosDe, bloco: bloco, criarBloco: criarBloco, atualizarBloco: atualizarBloco, excluirBloco: excluirBloco,
