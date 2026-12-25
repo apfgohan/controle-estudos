@@ -230,7 +230,9 @@ var Previsao = (function () {
   // Repete o ciclo a partir da posição atual, descontando o tempo de cada posição da matéria dela. Regras do ciclo:
   //  - matéria em Revisão ocupa no máximo 1 vaga; em Leitura, 2;
   //  - ao terminar o Modo Leitura, a matéria continua no ciclo, com 1 vaga, e entra a próxima matéria de fora (na ordem das matérias);
-  //  - a que entra fica com a vaga liberada (ou uma no fim) e ganha a 2ª a meio ciclo de distância.
+  //  - a que entra fica com a vaga liberada (ou uma no fim) e ganha a 2ª a meio ciclo de distância;
+  //  - matéria que depende de outra só entra depois que a outra termina (até lá, passa a seguinte da fila);
+  //  - matérias do mesmo grupo que terminaram dividem uma vaga só de Revisão.
   // Sem ciclo montado, não há tempo em Revisão: as horas são divididas entre as matérias que faltam.
   function simular(materias, horasPosicao) {
     var resto = {}, fim = {};
@@ -238,20 +240,28 @@ var Previsao = (function () {
     var c = Dados.db.ciclo, semCiclo = !c.itens.length;
     var posicoes = c.itens.map(function (it) { return it.disciplinaId; }).filter(function (id) { return resto[id] !== undefined; });
     var fila = materias.filter(function (x) { return x.horas > 0 && posicoes.indexOf(x.d.id) < 0; }).map(function (x) { return x.d.id; });
-    if (semCiclo) { posicoes = fila; fila = []; }
+    fila = Dados.ordemImportancia(fila); // a mesma ordem em que o ciclo chama as matérias de fora
+    var espera = {}, faltam = 0; // espera: { matéria: a que precisa terminar antes }; faltam: vagas de teoria ainda sem matéria
+    fila.forEach(function (id) { var b = Dados.bloqueio(id); if (b && resto[b.id] > 0) espera[id] = b.id; });
+    // Tira da fila a primeira matéria que já pode começar (null = nenhuma).
+    function proximaLivre() {
+      for (var k = 0; k < fila.length; k++) if (!espera[fila[k]] || !(resto[espera[fila[k]]] > 0)) return fila.splice(k, 1)[0];
+      return null;
+    }
+    if (semCiclo) for (var livre = proximaLivre(); livre; livre = proximaLivre()) posicoes.push(livre);
     if (!posicoes.length && !fila.length) return { horas: 0, fim: fim };
     var i = semCiclo || !posicoes.length ? 0 : Math.max(0, c.posicaoAtual) % posicoes.length, tempo = 0;
 
-    // Refaz a lista mantendo só a 1ª vaga da matéria; as demais passam para quem vem da fila ou somem.
-    function umaVaga(id, entraNova) {
+    // Refaz a lista mantendo só a 1ª vaga da matéria; as demais passam para a nova (se houver) ou somem.
+    function umaVaga(id, nova) {
       var novo = [], viu = false, novoI = 0, entrou = false;
       posicoes.forEach(function (x, k) {
         if (x !== id) novo.push(x);
         else if (!viu) { viu = true; novo.push(x); }
-        else if (entraNova && fila.length && !entrou) { novo.push(fila.shift()); entrou = true; }
+        else if (nova && !entrou) { novo.push(nova); entrou = true; }
         if (k === i) novoI = Math.max(0, novo.length - 1);
       });
-      if (entraNova && !entrou && fila.length) { novo.push(fila.shift()); entrou = true; }
+      if (nova && !entrou) novo.push(nova);
       posicoes = novo;
       i = novoI;
     }
@@ -263,8 +273,17 @@ var Previsao = (function () {
       posicoes.splice(onde, 0, idNova);
       if (onde <= i) i++;
     }
+    // Terminou e o grupo dela já tem vaga de Revisão: as duas passam a dividir a mesma.
+    function juntarAoGrupo(id) {
+      var g = (Dados.disciplina(id) || {}).grupoId;
+      if (!g || !posicoes.some(function (x) { return x === g || (x !== id && resto[x] <= 0 && (Dados.disciplina(x) || {}).grupoId === g); })) return;
+      var k = posicoes.indexOf(id);
+      if (k < 0) return;
+      posicoes.splice(k, 1);
+      if (k <= i) i--;
+    }
     // Matérias que já estão em Revisão começam com 1 vaga só.
-    materias.forEach(function (x) { if (x.horas <= 0) umaVaga(x.d.id, false); });
+    materias.forEach(function (x) { if (x.horas <= 0) umaVaga(x.d.id, null); });
     i = posicoes.length ? i % posicoes.length : 0;
 
     function ativa() { return posicoes.some(function (id) { return resto[id] > 0; }); }
@@ -272,7 +291,7 @@ var Previsao = (function () {
     for (var passo = 0; passo < LIMITE_PASSOS; passo++) {
       if (!ativa()) {
         if (!fila.length) break;
-        var entra = fila.shift();
+        var entra = proximaLivre() || fila.shift();
         posicoes.push(entra); // ciclo só com Revisão: a próxima matéria de fora entra
         i = posicoes.length - 1;
         segundaVaga(entra);
@@ -288,11 +307,15 @@ var Previsao = (function () {
           if (semCiclo) {
             posicoes.splice(i, 1);
             i--;
+            for (var l = proximaLivre(); l; l = proximaLivre()) posicoes.push(l);
             if (!posicoes.length) break;
           } else {
-            var proxima = fila[0];
-            umaVaga(id, true);
-            if (proxima && fila[0] !== proxima) segundaVaga(proxima);
+            var nova = proximaLivre();
+            umaVaga(id, nova);
+            if (nova) segundaVaga(nova); else if (fila.length) faltam++;
+            // Vagas que ficaram sem matéria porque todas da fila esperavam outra terminar.
+            while (nova && faltam > 0 && (nova = proximaLivre())) { posicoes.push(nova); segundaVaga(nova); faltam--; }
+            juntarAoGrupo(id);
           }
         }
       } else {

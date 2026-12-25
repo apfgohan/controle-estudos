@@ -3000,7 +3000,7 @@ var Dados = (function () {
     salvar: salvar, substituir: substituir,
     novoId: novoId,
     porOrdem: porOrdem,
-    disciplinas: disciplinas, disciplina: disciplina, materias: materias,
+    disciplinas: disciplinas, disciplina: disciplina, materias: materias, ordemImportancia: ordemImportancia,
     ehGrupo: ehGrupo, grupos: grupos, grupoAtivo: grupoAtivo, membrosDoGrupo: membrosDoGrupo, membrosFundidos: membrosFundidos, materiaNoCiclo: materiaNoCiclo,
     idsDaUnidade: idsDaUnidade, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
     EXATAS_GUIA: EXATAS_GUIA, acharMateria: acharMateria, exatasParaSeparar: exatasParaSeparar, separarExatas: separarExatas, dispensarSeparacaoExatas: dispensarSeparacaoExatas, blocosDeTeoria: blocosDeTeoria,
