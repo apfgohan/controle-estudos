@@ -12,12 +12,16 @@ var Questoes = (function () {
     try { localStorage.setItem(CHAVE_FECHADAS, JSON.stringify(fechadas)); } catch (e) { /* sem problema */ }
   }
 
+  // Tudo o que é mostrado de um grupo soma as matérias dele.
+  function stats(d) { return Dados.statsQuestoes(d.id, Dados.idsQuestoes(d.id)); }
+  function sessoesDe(d, tipo) { return Dados.idsQuestoes(d.id).reduce(function (r, id) { return r.concat(Dados.sessoesDe(id, tipo)); }, []); }
+  function ultimoTreino(d) { return sessoesDe(d, 'questoes').map(function (s) { return s.data; }).sort().pop() || null; }
+  function cadernosDa(d) { return Dados.idsQuestoes(d.id).reduce(function (r, id) { return r.concat(Dados.cadernosDaDisciplina(id)); }, []); }
+
   // ---------- Lista de disciplinas ----------
   function renderLista(raiz) {
-    // Matéria que já está num grupo tem as questões no grupo: só aparece aqui se tiver cadernos ou questões próprias.
-    var lista = Dados.disciplinas().filter(function (d) {
-      return Dados.materiaNoCiclo(d.id) === d.id || Dados.cadernosDaDisciplina(d.id).length || Dados.statsQuestoes(d.id).feitas;
-    });
+    // As matérias de um grupo aparecem com um nome só, o do grupo.
+    var lista = Dados.unidadesQuestoes();
 
     raiz.appendChild(el('div', { class: 'pagina-topo' }, [
       el('div', null, [
@@ -38,7 +42,7 @@ var Questoes = (function () {
 
     // Agrupadas como no Controle de Teoria: finalizadas, em andamento e não começadas (com o total de questões do grupo).
     Teoria.agrupar(lista, function (d) { return linhaDisciplina(d); }, function (ds) {
-      var n = ds.reduce(function (s, d) { return s + Dados.statsQuestoes(d.id).feitas; }, 0);
+      var n = ds.reduce(function (s, d) { return s + stats(d).feitas; }, 0);
       return UI.fmtNum(n) + (n === 1 ? ' questão' : ' questões');
     }).forEach(function (n) { raiz.appendChild(n); });
   }
@@ -47,14 +51,14 @@ var Questoes = (function () {
   // zona de atenção em 75%), último treino e o par de botões editar + abrir.
   var ZONA_ATENCAO = 75;
   function linhaDisciplina(d) {
-    var q = Dados.statsQuestoes(d.id);
-    var nCad = Dados.cadernosDaDisciplina(d.id).length;
+    var q = stats(d), membros = d.ehGrupo ? Dados.membrosDoGrupo(d.id) : [];
+    var nCad = cadernosDa(d).length;
     var nivel = !q.feitas ? '' : q.pct >= 80 ? 'bom' : q.pct >= 65 ? 'medio' : 'ruim'; // as faixas de UI.acerto
     var linha = el('div', { class: 'linha-disciplina linha-questoes', style: { borderLeftColor: d.cor } }, [
       el('div', { class: 'linha-teoria-corpo' }, [
         el('div', { class: 'linha-teoria-cab' }, [
           el('span', { class: 'bolinha', style: { background: d.cor } }),
-          el('span', { class: 'linha-nome', text: d.nome }),
+          el('span', { class: 'linha-nome', text: d.nome, title: membros.length ? membros.map(function (x) { return x.nome; }).join(' + ') : d.nome }),
           el('span', { class: 'linha-teoria-numeros' }, [
             q.feitas ? UI.acerto(q.pct, q.feitas) : el('span', { text: 'sem questões' }),
             el('span', { text: UI.fmtNum(q.feitas) + (q.feitas === 1 ? ' questão' : ' questões') }),
@@ -68,7 +72,7 @@ var Questoes = (function () {
       ]),
       el('div', { class: 'linha-teoria-estudo' }, [
         el('span', { class: 'metrica-rotulo', text: 'Último treino' }),
-        el('strong', { text: UI.haQuanto(Dados.ultimoEstudo(d.id, 'questoes')) })
+        el('strong', { text: UI.haQuanto(ultimoTreino(d)) })
       ]),
       el('div', { class: 'par-botoes' }, [
         el('button', { type: 'button', class: 'par-editar', title: 'Editar disciplina (nome, cor, peso)', onclick: function () { Teoria.editarDisciplina(d); } }, UI.icone('engrenagem')),
@@ -80,10 +84,12 @@ var Questoes = (function () {
 
   // ---------- Tela da disciplina ----------
   function renderDisciplina(raiz, id) {
-    var d = Dados.disciplina(id);
+    var d = Dados.disciplina(Dados.unidadeQuestoes(id)); // matéria de um grupo: abre a página do grupo
     if (!d) { location.hash = '#/questoes'; return; }
-    var q = Dados.statsQuestoes(d.id);
-    var anot = Dados.ultimaAnotacao(d.id, 'questoes');
+    var ids = Dados.idsQuestoes(d.id);
+    var q = stats(d);
+    var ultimaS = sessoesDe(d, 'questoes').sort(function (a, b) { return a.data === b.data ? (b.criadoEm || 0) - (a.criadoEm || 0) : a.data < b.data ? 1 : -1; })[0];
+    var anot = ultimaS && ultimaS.anotacao ? ultimaS : null;
     // As pastas fixas vêm sempre primeiro: as do Modo Leitura (Teoria, Erros) e as do Modo Revisão (Simulado, Favoritadas).
     var PESO = { teoria: 4, erros: 3, simulado: 2, favoritas: 1 };
     var pastas = Dados.pastasDe(d.id).sort(function (a, b) { return (PESO[b.tipo] || 0) - (PESO[a.tipo] || 0); });
@@ -95,10 +101,10 @@ var Questoes = (function () {
           el('div', { class: 'pagina-subtitulo', text: 'Controle de Questões' })
         ]),
         el('div', { class: 'pagina-acoes' }, [
-          UI.botao('Histórico de estudos', function () { Teoria.historico(d); }, 'btn-contorno', 'historico'),
+          UI.botao('Histórico de estudos', function () { Teoria.historico(d, ids); }, 'btn-contorno', 'historico'),
           UI.botao('Trocar disciplina', function () {
             Teoria.trocarDisciplina('questoes', function (x) {
-              var s = Dados.statsQuestoes(x.id);
+              var s = stats(x);
               return s.feitas ? UI.fmtNum(s.feitas) + ' questões · ' + UI.fmtPct(s.pct) : 'Sem questões';
             });
           }, 'btn-contorno', 'trocar')
@@ -107,9 +113,9 @@ var Questoes = (function () {
       el('div', { class: 'cartoes' }, [
         UI.cartao('lista', 'Questões feitas', UI.fmtNum(q.feitas)),
         UI.cartao('alvo', 'Acerto', q.feitas ? UI.fmtPct(q.pct) : '—'),
-        UI.cartao('relogio', 'Tempo acumulado', UI.fmtDuracao(Dados.tempoAcumulado(d.id, 'questoes'))),
-        UI.cartao('info', 'Último treino', UI.haQuanto(Dados.ultimoEstudo(d.id, 'questoes'))),
-        UI.cartao('caderno', 'Cadernos ativos', String(Dados.cadernosDaDisciplina(d.id).filter(function (c) { return !Dados.statsCaderno(c.id).completo; }).length))
+        UI.cartao('relogio', 'Tempo acumulado', UI.fmtDuracao(sessoesDe(d, 'questoes').reduce(function (n, s) { return n + (s.segundos || 0); }, 0))),
+        UI.cartao('info', 'Último treino', UI.haQuanto(ultimoTreino(d))),
+        UI.cartao('caderno', 'Cadernos ativos', String(cadernosDa(d).filter(function (c) { return !Dados.statsCaderno(c.id).completo; }).length))
       ]),
       UI.blocoAnotacao(anot, detalheAnotacao(anot))
     ]));
@@ -118,6 +124,8 @@ var Questoes = (function () {
       el('span', { class: 'data-fraca', text: 'Organização pessoal' }),
       UI.botao('+ Pasta', function () { editarPasta(d, null); }, 'btn-contorno')
     ]));
+
+    if (d.ehGrupo) { pastasDoGrupo(raiz, d); return; }
 
     if (!pastas.length) {
       raiz.appendChild(el('div', { class: 'vazio' }, [
@@ -131,6 +139,35 @@ var Questoes = (function () {
     pastas.forEach(function (p) { raiz.appendChild(cartaoPasta(d, p)); });
   }
 
+  // Grupo de matérias: Teoria e Erros de cada matéria, separados; as pastas da revisão são uma só, com os cadernos
+  // cadastrados no grupo e os que as matérias já tinham.
+  function pastasDoGrupo(raiz, g) {
+    var membros = Dados.membrosDoGrupo(g.id), dona = Dados.disciplina(Dados.donaRevisao(g.id));
+    function titulo(t, sub) { raiz.appendChild(el('h2', { class: 'questoes-secao' }, [t, el('span', { text: sub })])); }
+    function daMateria(d, p, nome, recolhida) { raiz.appendChild(cartaoPasta(d, p, { nome: p.nome + ' · ' + nome, cor: d.cor, recolhida: recolhida })); }
+    function doTipo(id, tipo) { return Dados.pastasDe(id).filter(function (p) { return p.tipo === tipo; })[0] || null; }
+
+    titulo('Modo Leitura', 'separado por matéria');
+    membros.forEach(function (m) {
+      var terminou = Dados.modoDeEstudo(m.id).modo === 'revisao'; // já terminou a leitura: as pastas começam recolhidas
+      ['teoria', 'erros'].forEach(function (t) { var p = doTipo(m.id, t); if (p) daMateria(m, p, m.nome, terminou); });
+    });
+    // Cadernos de quando o grupo ainda era uma matéria só (Exatas).
+    ['teoria', 'erros'].forEach(function (t) { var p = doTipo(g.id, t); if (p && Dados.cadernosDe(p.id).length) daMateria(g, p, 'antes de separar', true); });
+
+    titulo('Modo Revisão', membros.length > 1 ? 'todas as matérias juntas' : '');
+    ['simulado', 'favoritas', 'fracos'].forEach(function (t) {
+      var p = doTipo(g.id, t);
+      if (!p) return;
+      var cs = Dados.cadernosDe(p.id);
+      membros.forEach(function (m) { var pm = doTipo(m.id, t); if (pm) cs = cs.concat(Dados.cadernosDe(pm.id)); });
+      cs.sort(function (a, b) { return (a.ordem || 0) - (b.ordem || 0); });
+      raiz.appendChild(cartaoPasta(dona, p, { cadernos: cs }));
+    });
+    // Pastas criadas por você, do grupo e das matérias.
+    [g].concat(membros).forEach(function (m) { Dados.pastasDe(m.id).filter(function (p) { return !p.tipo; }).forEach(function (p) { raiz.appendChild(cartaoPasta(m, p)); }); });
+  }
+
   function detalheAnotacao(sessao) {
     if (!sessao || !sessao.cadernos || !sessao.cadernos.length) return '';
     var nomes = sessao.cadernos.map(function (c) {
@@ -142,12 +179,17 @@ var Questoes = (function () {
     return nomes.length ? 'Caderno: ' + nomes.join('; ') : '';
   }
 
-  function cartaoPasta(d, p) {
+  // op (grupo de matérias): { nome, cor, recolhida: começa fechada, cadernos: os de todas as matérias }.
+  function cartaoPasta(d, p, op) {
+    op = op || {};
     var teoria = p.tipo === 'teoria', erros = p.tipo === 'erros';
     var simulado = p.tipo === 'simulado', favoritas = p.tipo === 'favoritas', fracos = p.tipo === 'fracos';
-    var aberta = !fechadas[p.id];
-    var cadernos = Dados.cadernosDe(p.id);
-    var sp = Dados.statsPasta(p.id);
+    var chavePasta = op.recolhida ? 'aberta:' + p.id : p.id;
+    var aberta = op.recolhida ? !!fechadas[chavePasta] : !fechadas[chavePasta];
+    var cadernos = op.cadernos || Dados.cadernosDe(p.id);
+    var sp = { feitas: 0, acertos: 0 };
+    cadernos.map(function (c) { return c.pastaId; }).filter(function (x, i, l) { return l.indexOf(x) === i; }).forEach(function (x) { var y = Dados.statsPasta(x); sp.feitas += y.feitas; sp.acertos += y.acertos; });
+    sp.pct = sp.feitas ? sp.acertos / sp.feitas * 100 : 0;
 
     var resumo = cadernos.length + (cadernos.length === 1 ? ' caderno' : ' cadernos') +
       (teoria ? ' de ' + Dados.blocosDe(d.id).length + ' blocos' : '') +
@@ -156,11 +198,12 @@ var Questoes = (function () {
 
     var topo = el('div', { class: 'pasta-topo', onclick: function (e) {
       if (e.target.closest('.btn-icone')) return;
-      alternarPasta(p.id);
+      alternarPasta(chavePasta);
       App.atualizar();
     } }, [
       el('div', { class: 'pasta-titulo' }, [
-        el('span', { class: 'pasta-nome', text: p.nome }),
+        op.cor ? el('span', { class: 'bolinha', style: { background: op.cor } }) : null,
+        el('span', { class: 'pasta-nome', text: op.nome || p.nome }),
         teoria || erros ? UI.selo('Modo Leitura', 'info')
           : favoritas ? UI.selo('Modo Revisão', 'sucesso')
           : simulado || fracos ? UI.selo('Modo Revisão', 'sucesso')
@@ -196,7 +239,7 @@ var Questoes = (function () {
             : fracos ? 'Os cadernos aparecem aqui sozinhos quando a meta de pontos fracos começa: um para cada assunto recomendado.'
             : favoritas ? 'Cadastre o caderno de questões em que ficou em dúvida e o de questões que errou 2x ou mais.' : 'Nenhum caderno nesta pasta.' })))
       ])),
-      el('button', { type: 'button', class: 'btn-adicionar-linha', onclick: function () { editarCaderno(d, p, null); }, text: '+ Caderno' })
+      el('button', { type: 'button', class: 'btn-adicionar-linha', onclick: function () { editarCaderno(d, p, null, cadernos); }, text: '+ Caderno' })
     ]);
   }
 
@@ -260,7 +303,7 @@ var Questoes = (function () {
       texto = leitura
         ? 'As favoritadas entram só no Modo Revisão. No Modo Leitura, o que volta são as questões erradas da tarefa anterior, pelos links que você cola ao lançar.'
         : 'Depois do simulado vêm as favoritadas: 2 metas do caderno de dúvidas e 1 do de erradas 2x ou mais. Como esses cadernos mudam sempre, cada sessão lançada com o caderno conta como 1 meta, com qualquer quantidade de questões. O Caderno de Resumo (questões antigas com comentários) é usado na etapa do resumo.';
-      var faltam = (leitura ? [] : Dados.ORDEM_FAVORITAS).filter(function (g) { return !Dados.cadernoFavorito(d.id, g); });
+      var faltam = (leitura ? [] : Dados.ORDEM_FAVORITAS).filter(function (g) { return !cadernos.some(function (c) { return c.grupo === g; }); });
       if (faltam.length) avisos.push('Falta cadastrar: ' + faltam.map(function (g) { return Dados.GRUPOS_FAVORITAS[g].toLowerCase(); }).join(' e ') + '.');
       var semGrupo = cadernos.filter(function (c) { return !c.grupo; });
       if (semGrupo.length) avisos.push('Cadernos sem grupo: ' + semGrupo.map(function (c) { return c.nome; }).join(', ') + ' (escolha na engrenagem).');
@@ -282,7 +325,7 @@ var Questoes = (function () {
   // Caderno de ponto fraco: concluído quando uma sessão de Revisão marca "Terminei o caderno" no assunto.
   function statusFraco(d, c) {
     var ultimo = null, chave = c.fraco && c.fraco.chave;
-    Dados.sessoesDe(d.id).forEach(function (s) {
+    sessoesDe(d).forEach(function (s) {
       if ((s.cadernos || []).some(function (l) { return l.assunto && l.assunto.chave === chave && l.finalizado; }) && (!ultimo || s.data > ultimo)) ultimo = s.data;
     });
     var plano = Dados.modoDeEstudo(d.id).modo === 'revisao' ? Dados.planoRevisao(d.id) : null;
@@ -296,7 +339,7 @@ var Questoes = (function () {
 
   function statusFavorito(d, c) {
     var ultimo = null, it = Dados.rodadaExibida(c.id);
-    Dados.sessoesDe(d.id).forEach(function (s) {
+    sessoesDe(d).forEach(function (s) {
       if ((s.cadernos || []).some(function (l) { return l.cadernoId === c.id && l.finalizado; }) && (!ultimo || s.data > ultimo)) ultimo = s.data;
     });
     return el('div', null, [
@@ -361,7 +404,7 @@ var Questoes = (function () {
         el('div', { class: 'caderno-linha' }, [
           nome,
           UI.botaoEngrenagem(function () { editarCaderno(d, Dados.pasta(c.pastaId), c); }, 'Editar caderno'),
-          Dados.pastasDe(d.id).length > 1 ? UI.botao('Mover', function () { moverCaderno(d, c); }, 'btn-mover', 'trocar') : null
+          pastasParaMover(d).length > 1 ? UI.botao('Mover', function () { moverCaderno(d, c); }, 'btn-mover', 'trocar') : null
         ]),
         c.assunto ? el('div', { class: 'caderno-assunto', text: c.assunto }) : null,
         teoria && c.blocoId && Dados.bloco(c.blocoId) ? el('div', { class: 'caderno-bloco', text: 'Teoria: ' + Dados.bloco(c.blocoId).nome }) : null
@@ -407,7 +450,8 @@ var Questoes = (function () {
     UI.modal(p ? 'Editar pasta' : 'Nova pasta', [UI.campo('Nome da pasta', nome), posicao ? UI.campo('Posição', posicao) : null], botoes);
   }
 
-  function editarCaderno(d, p, c) {
+  // daPasta (grupo de matérias): os cadernos mostrados na pasta, com os que as matérias já tinham.
+  function editarCaderno(d, p, c, daPasta) {
     var teoria = p.tipo === 'teoria', erros = p.tipo === 'erros';
     var simulado = p.tipo === 'simulado', favoritas = p.tipo === 'favoritas';
     var livre = teoria ? (c && c.blocoId && Dados.bloco(c.blocoId) ? Dados.bloco(c.blocoId) : Dados.blocoSemCaderno(d.id, c ? c.id : null)) : null;
@@ -418,10 +462,12 @@ var Questoes = (function () {
     if (parAtual && pares.every(function (pr) { return pr.par !== parAtual.par; })) pares.push(parAtual);
     var parLivre = erros ? (parAtual || Dados.parSemCaderno(d.id, c ? c.id : null)) : null;
     var grupo = favoritas ? (c && c.grupo ? c.grupo : Dados.grupoLivre(d.id, c ? c.id : null)) : null;
-    var n = Dados.cadernosDe(p.id).length + 1;
+    daPasta = daPasta || Dados.cadernosDe(p.id);
+    if (favoritas && !c) grupo = Dados.GRUPOS_TODOS.filter(function (g) { return !daPasta.some(function (x) { return x.grupo === g; }); })[0] || null;
+    var n = daPasta.length + 1;
     var cfgSim = simulado ? Dados.simuladosDe(d.id) : null;
     // Área sugerida: a do último caderno cadastrado (a fila vai da Área Fiscal para Todas as áreas).
-    var ultimosSim = simulado ? Dados.cadernosDe(p.id).filter(function (x) { return x.tipoSimulado; }) : [];
+    var ultimosSim = simulado ? daPasta.filter(function (x) { return x.tipoSimulado; }) : [];
     var areaSugerida = c ? c.tipoSimulado || '' : ultimosSim.length ? ultimosSim[ultimosSim.length - 1].tipoSimulado : 'fiscal';
     var nomeSugerido = livre ? livre.nome : parLivre ? 'Erros — ' + Dados.nomePar(parLivre)
       : simulado && cfgSim.sistema === 'prova' ? 'Prova — '
@@ -445,7 +491,7 @@ var Questoes = (function () {
       var ocupado = usadosPar.indexOf(pr.par) >= 0;
       return el('option', { value: pr.par, text: (pr.final ? 'Últimos blocos — ' : '') + Dados.nomePar(pr) + (ocupado ? ' (já tem caderno)' : ''), disabled: ocupado, selected: parLivre && parLivre.par === pr.par });
     }))) : null;
-    var usadosGrupo = favoritas ? Dados.cadernosDe(p.id).filter(function (x) { return (!c || x.id !== c.id) && x.grupo; }).map(function (x) { return x.grupo; }) : [];
+    var usadosGrupo = favoritas ? daPasta.filter(function (x) { return (!c || x.id !== c.id) && x.grupo; }).map(function (x) { return x.grupo; }) : [];
     var seletorGrupo = favoritas ? el('select', null, [el('option', { value: '', text: '— escolha o grupo —' })].concat(Dados.GRUPOS_TODOS.map(function (g) {
       var ocupado = usadosGrupo.indexOf(g) >= 0;
       return el('option', { value: g, text: Dados.GRUPOS_FAVORITAS[g] + (ocupado ? ' (já tem caderno)' : ''), disabled: ocupado, selected: grupo === g });
@@ -470,7 +516,10 @@ var Questoes = (function () {
       if (seletorGrupo) { campos.grupo = seletorGrupo.value || null; campos.totalQuestoes = 0; }
       if (seletorArea) campos.tipoSimulado = seletorArea.value || null;
       if (c) Dados.atualizarCaderno(c.id, campos, Number(posicao.value));
-      else Dados.criarCaderno(p.id, campos);
+      else {
+        campos.ordem = daPasta.reduce(function (m, x) { return Math.max(m, x.ordem || 0); }, 0) + 1; // no fim da lista mostrada
+        Dados.criarCaderno(p.id, campos);
+      }
       App.atualizar();
     } });
 
@@ -540,10 +589,20 @@ var Questoes = (function () {
     };
   }
 
+  // Num grupo, dá para mover entre as pastas de todas as matérias dele.
+  function pastasParaMover(d) {
+    var g = Dados.disciplina(Dados.unidadeQuestoes(d.id));
+    return Dados.idsQuestoes(g.id).reduce(function (r, id) {
+      return r.concat(Dados.pastasDe(id).filter(function (p) {
+        // Da revisão, só as pastas do grupo; de Teoria e Erros, só as das matérias.
+        return !g.ehGrupo || !p.tipo || (p.tipo === 'teoria' || p.tipo === 'erros') === (id !== g.id);
+      }).map(function (p) { return { id: p.id, nome: p.nome + (id !== g.id ? ' · ' + Dados.disciplina(id).nome : '') }; }));
+    }, []);
+  }
   function moverCaderno(d, c) {
     var lista = el('div', { class: 'lista-escolha' });
     var m = UI.modal('Mover "' + c.nome + '" para…', lista, [{ texto: 'Cancelar', classe: 'btn-secundario' }]);
-    Dados.pastasDe(d.id).forEach(function (p) {
+    pastasParaMover(d).forEach(function (p) {
       var atual = p.id === c.pastaId;
       lista.appendChild(el('button', {
         type: 'button', class: 'item-escolha', disabled: atual, style: { borderLeftColor: d.cor },

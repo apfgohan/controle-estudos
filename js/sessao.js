@@ -651,7 +651,7 @@ var Sessao = (function () {
   function areaQuestoes(est, redesenhar) {
     // Grupo de matérias: também os simulados e favoritadas que as matérias dele já tinham.
     var pastas = [];
-    Dados.idsDaUnidade(est.disciplinaId).forEach(function (id, k) {
+    [est.disciplinaId].concat(Dados.fontesRevisao(est.disciplinaId)).forEach(function (id, k) {
       pastas = pastas.concat(k ? Dados.pastasDe(id).filter(function (p) { return (p.tipo === 'simulado' || p.tipo === 'favoritas') && Dados.cadernosDe(p.id).length; })
         .map(function (p) { return { id: p.id, nome: p.nome + ' · ' + Dados.disciplina(id).nome }; }) : Dados.pastasDe(id));
     });
@@ -785,8 +785,11 @@ var Sessao = (function () {
   var TIPOS = { teoria: ['Teoria', 'info'], questoes: ['Questões', 'neutro'], revisao: ['Revisão', 'aviso'], anki: ['Anki', 'anki'] };
   function seloTipo(tipo) { var t = TIPOS[tipo] || TIPOS.questoes; return UI.selo(t[0], t[1]); }
 
-  function historico(d) {
-    var sessoes = Dados.sessoesDe(d.id);
+  function historico(d, ids) {
+    // ids (opcional): as matérias do grupo, na aba Questões.
+    var sessoes = [];
+    (ids || [d.id]).forEach(function (id) { sessoes = sessoes.concat(Dados.sessoesDe(id)); });
+    sessoes.sort(function (a, b) { return a.data === b.data ? (b.criadoEm || 0) - (a.criadoEm || 0) : a.data < b.data ? 1 : -1; });
     var m;
     var corpo = sessoes.length
       ? el('div', { class: 'tabela-rolagem' }, el('table', { class: 'tabela tabela-historico' }, [
@@ -797,7 +800,7 @@ var Sessao = (function () {
               el('td', null, seloTipo(s.tipo)),
               el('td', { text: UI.fmtDuracao(s.segundos) }),
               el('td', null, [
-                el('div', { text: descrever(s) }),
+                el('div', { text: (ids && ids.length > 1 && s.disciplinaId !== d.id ? Dados.disciplina(s.disciplinaId).nome + ' · ' : '') + descrever(s) }),
                 s.anotacao ? el('div', { class: 'data-fraca', text: '📝 ' + s.anotacao }) : null
               ]),
               el('td', null, el('button', { type: 'button', class: 'link', text: 'Editar', onclick: function () {
@@ -808,7 +811,7 @@ var Sessao = (function () {
           }))
         ]))
       : el('p', { class: 'data-fraca', text: 'Nenhuma sessão de estudo lançada para esta disciplina ainda.' });
-    var total = Dados.tempoAcumulado(d.id);
+    var total = sessoes.reduce(function (n, s) { return n + (s.segundos || 0); }, 0);
     m = UI.modal('Histórico de estudos — ' + d.nome, [
       sessoes.length ? el('p', { class: 'modal-desc', text: sessoes.length + ' sessões · ' + UI.fmtDuracao(total) + ' de estudo no total' }) : null,
       corpo

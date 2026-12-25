@@ -467,6 +467,33 @@ var Dados = (function () {
   }
   // Ids cujos dados contam juntos na revisão: o grupo e as matérias que já estão nele; matéria comum, só ela.
   function idsDaUnidade(id) { return ehGrupo(id) ? [id].concat(membrosFundidos(id).map(function (d) { return d.id; })) : [id]; }
+  // ----- Aba Questões: o grupo aparece com um nome só, mesmo antes de as matérias se juntarem no ciclo -----
+  // As pastas de Teoria e de Erros são de cada matéria; as da revisão (simulado, favoritadas, pontos fracos) são do grupo.
+  function unidadeQuestoes(id) {
+    var d = disciplina(id), g = d && d.grupoId && disciplina(d.grupoId);
+    return g && (g.fixo || membrosDoGrupo(g.id).length > 1 || cadernosDaDisciplina(g.id).length) ? g.id : id;
+  }
+  function idsQuestoes(id) { return ehGrupo(id) ? [id].concat(membrosDoGrupo(id).map(function (d) { return d.id; })) : [id]; }
+  // As matérias da aba Questões, na ordem de importância, com cada grupo no lugar da primeira matéria dele.
+  function unidadesQuestoes() {
+    var ids = [];
+    materias().forEach(function (d) { var u = unidadeQuestoes(d.id); if (ids.indexOf(u) < 0) ids.push(u); });
+    grupos().forEach(function (g) { if (ids.indexOf(g.id) < 0 && cadernosDaDisciplina(g.id).length) ids.push(g.id); });
+    return ids.map(disciplina);
+  }
+  // Quem faz a revisão do grupo: ele mesmo, quando já vale; antes disso, a primeira matéria que terminou a leitura.
+  function donaRevisao(id) {
+    if (!ehGrupo(id) || grupoAtivo(id)) return id;
+    var m = membrosFundidos(id)[0] || membrosDoGrupo(id)[0];
+    return m ? m.id : id;
+  }
+  // De quais outras matérias saem também os cadernos de revisão desta: o grupo usa os das matérias que já estão nele; a
+  // matéria que terminou antes das outras usa os do grupo.
+  function fontesRevisao(id) {
+    if (ehGrupo(id)) return idsDaUnidade(id).slice(1);
+    var d = disciplina(id);
+    return d && d.grupoId && ehGrupo(d.grupoId) && !grupoAtivo(d.grupoId) ? [d.grupoId] : [];
+  }
   // A matéria que ainda segura esta (null = liberada). Quem já começou a teoria não é bloqueada.
   function bloqueio(id) {
     var d = disciplina(id), antes = d && d.depoisDe ? disciplina(d.depoisDe) : null;
@@ -862,7 +889,7 @@ var Dados = (function () {
     var c = {
       id: novoId(), pastaId: pastaId, nome: campos.nome, assunto: campos.assunto || '',
       link: normalizarLink(campos.link), prioridade: campos.prioridade || 'media',
-      totalQuestoes: Number(campos.totalQuestoes) || 0, ordem: proximaOrdem(cadernosDe(pastaId))
+      totalQuestoes: Number(campos.totalQuestoes) || 0, ordem: Math.max(proximaOrdem(cadernosDe(pastaId)), campos.ordem || 0)
     };
     camposTeoria(c, campos);
     db.cadernos.push(c);
@@ -1419,8 +1446,9 @@ var Dados = (function () {
     var simulados = ps ? cadernosDe(ps.id) : [];
     // Grupo de matérias: entram também os simulados que as matérias dele já tinham (e as favoritadas, enquanto o grupo não tiver as suas).
     var doGrupo = idsDaUnidade(disciplinaId).slice(1);
-    doGrupo.forEach(function (id) { var p = pastaSimulado(id); if (p) simulados = simulados.concat(cadernosDe(p.id)); });
-    function favoritaDe(g) { return cadernoFavorito(disciplinaId, g) || doGrupo.map(function (id) { return cadernoFavorito(id, g); }).filter(Boolean)[0] || null; }
+    var fontes = fontesRevisao(disciplinaId); // antes de o grupo valer, a matéria usa os cadernos de revisão cadastrados nele
+    fontes.forEach(function (id) { var p = pastaSimulado(id); if (p) simulados = simulados.concat(cadernosDe(p.id)); });
+    function favoritaDe(g) { return cadernoFavorito(disciplinaId, g) || fontes.map(function (id) { return cadernoFavorito(id, g); }).filter(Boolean)[0] || null; }
     var ORDEM_TIPO = { fiscal: 1, controle: 2, todas: 3 };
     // Fila de simulados: por área, do mais específico para o mais amplo (sem tipo vem antes, como era); por prova, na ordem da lista.
     function fila() {
@@ -1710,7 +1738,11 @@ var Dados = (function () {
   function cadernoDoFraco(disciplinaId, a, criar) {
     var pf = pastaFracos(disciplinaId);
     if (!pf) return null;
-    var c = cadernosDe(pf.id).filter(function (x) { return x.fraco && x.fraco.chave === a.chave; })[0] || null;
+    var c = null;
+    [disciplinaId].concat(fontesRevisao(disciplinaId)).forEach(function (id) {
+      var p = pastaFracos(id);
+      if (p && !c) c = cadernosDe(p.id).filter(function (x) { return x.fraco && x.fraco.chave === a.chave; })[0] || null;
+    });
     if (!c && criar) {
       c = criarCaderno(pf.id, { nome: a.nome, assunto: (a.caminho || []).join(' › ') });
       c.fraco = { chave: a.chave, nome: a.nome };
@@ -2414,10 +2446,10 @@ var Dados = (function () {
   }
 
   // Totais de questões da disciplina (inclui sessões de cadernos já excluídos).
-  // junto: no grupo de matérias, soma também as das matérias que estão nele.
+  // junto: no grupo de matérias, soma também as das matérias que estão nele (ou uma lista de ids).
   function statsQuestoes(disciplinaId, junto) {
     var itens = [];
-    (junto ? idsDaUnidade(disciplinaId) : [disciplinaId]).forEach(function (id) {
+    (Array.isArray(junto) ? junto : junto ? idsDaUnidade(disciplinaId) : [disciplinaId]).forEach(function (id) {
       sessoesDe(id, 'questoes').forEach(function (s) { itens = itens.concat(s.cadernos || []); });
     });
     return somarQuestoes(itens);
@@ -3002,7 +3034,7 @@ var Dados = (function () {
     porOrdem: porOrdem,
     disciplinas: disciplinas, disciplina: disciplina, materias: materias, ordemImportancia: ordemImportancia,
     ehGrupo: ehGrupo, grupos: grupos, grupoAtivo: grupoAtivo, membrosDoGrupo: membrosDoGrupo, membrosFundidos: membrosFundidos, materiaNoCiclo: materiaNoCiclo,
-    idsDaUnidade: idsDaUnidade, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
+    idsDaUnidade: idsDaUnidade, unidadeQuestoes: unidadeQuestoes, unidadesQuestoes: unidadesQuestoes, idsQuestoes: idsQuestoes, donaRevisao: donaRevisao, fontesRevisao: fontesRevisao, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
     EXATAS_GUIA: EXATAS_GUIA, acharMateria: acharMateria, exatasParaSeparar: exatasParaSeparar, separarExatas: separarExatas, dispensarSeparacaoExatas: dispensarSeparacaoExatas, blocosDeTeoria: blocosDeTeoria,
     criarDisciplina: criarDisciplina, atualizarDisciplina: atualizarDisciplina, excluirDisciplina: excluirDisciplina, moverDisciplina: moverDisciplina,
     modoDeEstudo: modoDeEstudo,

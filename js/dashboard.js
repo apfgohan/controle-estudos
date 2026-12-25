@@ -1962,7 +1962,7 @@ var Dashboard = (function () {
 
   function verCadernos(d) {
     var pastas = [];
-    Dados.idsDaUnidade(d.id).forEach(function (id) { pastas = pastas.concat(Dados.pastasDe(id).filter(function (p) { return Dados.cadernosDe(p.id).length; })); });
+    [d.id].concat(Dados.fontesRevisao(d.id)).forEach(function (id) { pastas = pastas.concat(Dados.pastasDe(id).filter(function (p) { return Dados.cadernosDe(p.id).length; })); });
     var corpo = pastas.length ? pastas.map(function (p) {
       var cs = Dados.cadernosDe(p.id);
       return grupoLinks(p.nome, cs.length + (cs.length === 1 ? ' caderno' : ' cadernos'), cs.map(function (c) {

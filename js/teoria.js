@@ -107,6 +107,7 @@ var Teoria = (function () {
 
   // 'finalizada' (todas as aulas concluídas), 'andamento' (alguma aula concluída ou estudo de teoria lançado) ou 'nao'.
   function estadoTeoria(d) {
+    if (d.ehGrupo && !Dados.grupoAtivo(d.id)) return Dados.membrosDoGrupo(d.id).some(function (x) { return estadoTeoria(x) !== 'nao'; }) ? 'andamento' : 'nao';
     if (d.ehGrupo) return 'finalizada';
     var p = Dados.progressoTeoria(d.id);
     if (p.total > 0 && p.feitos === p.total) return 'finalizada';
@@ -989,7 +990,7 @@ var Teoria = (function () {
     resumo = resumo || function (d) { return UI.fmtPct(Dados.progressoTeoria(d.id).pct); };
     var lista = el('div', { class: 'lista-escolha' });
     var m = UI.modal('Trocar disciplina', lista, [{ texto: 'Fechar', classe: 'btn-secundario' }]);
-    (rota === 'teoria' ? Dados.materias() : Dados.disciplinas()).forEach(function (d) {
+    (rota === 'teoria' ? Dados.materias() : rota === 'questoes' ? Dados.unidadesQuestoes() : Dados.disciplinas()).forEach(function (d) {
       lista.appendChild(el('button', { type: 'button', class: 'item-escolha', style: { borderLeftColor: d.cor }, onclick: function () {
         m.fechar();
         location.hash = '#/' + rota + '/' + d.id;
@@ -997,7 +998,7 @@ var Teoria = (function () {
     });
   }
 
-  function historico(d) { Sessao.historico(d); }
+  function historico(d, ids) { Sessao.historico(d, ids); }
 
   function separarLinhas(texto) {
     return texto.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
