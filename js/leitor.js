@@ -222,10 +222,10 @@ var Leitor = (function () {
   // Matéria com as questões do PDF: o leitor mostra só a teoria e termina com o convite para as questões.
   var pdfInteiro = {};
   function fimTeoria(x) {
-    var n = Dados.questoesDaAula(x.aula).length, st = Dados.situacaoPdf('aula|' + x.bloco.id + '|' + x.aula.id);
+    var todas = Dados.questoesDaAula(x.aula).length, n = Dados.questoesDaMetaPdf(x.aula).length, st = Dados.situacaoPdf('aula|' + x.bloco.id + '|' + x.aula.id);
     return el('div', { class: 'leitor-fim' }, [
       el('strong', { text: 'Fim da teoria' }),
-      el('span', { text: st.feitas ? st.feitas + ' de ' + n + ' questões deste PDF respondidas.' : 'Este PDF tem ' + n + ' questões para responder no programa.' }),
+      el('span', { text: st.feitas ? st.feitas + ' de ' + n + ' questões deste PDF respondidas.' : 'Este PDF tem ' + todas + ' questões' + (todas > n ? ': ' + n + ' foram sorteadas para agora e as outras ficam para a bateria.' : ' para responder no programa.') }),
       UI.botao(st.feitas ? 'Ir para as questões' : 'Começar as questões', function () { QuestoesPdf.depoisDaTeoria(x.aula.id); }, 'btn-primario', 'play'),
       el('button', { type: 'button', class: 'link', text: 'Mostrar o PDF inteiro', onclick: function () { pdfInteiro[x.aula.id] = true; fechar(); App.atualizar(); } })
     ]);

@@ -1131,12 +1131,23 @@ var Dados = (function () {
     salvar();
   }
   function etapaDaChave(chave) { var p = chave.split('|')[0]; return p === 'aula' || p === 'erradas' ? p : chave; }
-  // Questões de uma etapa: [{ aulaId, id, h, x }]. Aula: todas as do PDF; erradas: as que errou nas etapas das aulas do bloco;
+  // Meta de questões de um PDF: no máximo 20. PDF com mais tem 20 sorteadas; as outras ficam para a bateria. O sorteio sai
+  // do próprio texto das questões: é sempre o mesmo, em qualquer aparelho. As já respondidas na etapa continuam nela.
+  var QUESTOES_META_PDF = 20;
+  function questoesDaMetaPdf(a) {
+    var qs = questoesDaAula(a); if (qs.length <= QUESTOES_META_PDF) return qs;
+    function ordem(q) { var s = a.id + q.id + q.h, h = 2166136261; for (var i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return (h ^ (h >>> 13)) >>> 0; }
+    var feitas = qs.filter(function (q) { return !!respostaPdf(a.id, q, 'aula'); });
+    var resto = qs.filter(function (q) { return feitas.indexOf(q) < 0; }).sort(function (x, y) { return (x.x ? 1 : 0) - (y.x ? 1 : 0) || ordem(x) - ordem(y); });
+    var escolhidas = feitas.concat(resto.slice(0, Math.max(0, QUESTOES_META_PDF - feitas.length)));
+    return qs.filter(function (q) { return escolhidas.indexOf(q) >= 0; });
+  }
+  // Questões de uma etapa: [{ aulaId, id, h, x }]. Aula: as do PDF (até 20); erradas: as que errou nas etapas das aulas do bloco;
   // bateria: as sorteadas (null enquanto o sorteio não foi feito).
   function questoesDaEtapaPdf(chave) {
     var p = String(chave).split('|'), r = [];
     function deAula(a, filtro) { questoesDaAula(a).forEach(function (q) { if (!filtro || filtro(q)) r.push({ aulaId: a.id, id: q.id, h: q.h, x: !!q.x }); }); }
-    if (p[0] === 'aula') { var x = aula(p[2]); if (x) deAula(x.aula); return r; }
+    if (p[0] === 'aula') { var x = aula(p[2]); if (x) { var meta = questoesDaMetaPdf(x.aula); deAula(x.aula, function (q) { return meta.indexOf(q) >= 0; }); } return r; }
     var bs = (p[1] || '').split(',');
     if (p[0] === 'erradas') {
       bs.forEach(function (b) { aulasDe(b).forEach(function (a) { deAula(a, function (q) { var t = respostaPdf(a.id, q, 'aula'); return !!t && !t.ok; }); }); });
@@ -1146,19 +1157,20 @@ var Dados = (function () {
     var por = {}; bs.forEach(function (b) { aulasDe(b).forEach(function (a) { questoesDaAula(a).forEach(function (q) { por[a.id + '|' + q.id] = { aulaId: a.id, id: q.id, h: q.h, x: !!q.x }; }); }); });
     return (sorteio.ids || []).map(function (k) { return por[k]; }).filter(Boolean);
   }
-  // Bateria do fim de cada 3 blocos: 30 questões, com todas as que já errou neles (passando de 30, só elas) e o resto sorteado.
-  var QUESTOES_BATERIA_PDF = 30;
+  // Bateria do fim de cada 3 blocos: 40 questões, com todas as que já errou neles (passando de 40, só elas); o resto é
+  // sorteado entre as que ainda não apareceram e, se faltar, entre as já respondidas.
+  var QUESTOES_BATERIA_PDF = 40;
   function candidatasBateria(blocoIds) {
-    var erradas = [], outras = [];
+    var erradas = [], outras = [], ineditas = [];
     blocoIds.forEach(function (b) { aulasDe(b).forEach(function (a) { questoesDaAula(a).forEach(function (q) {
-      if (jaErrouPdf(a.id, q)) erradas.push(a.id + '|' + q.id); else if (!q.x) outras.push(a.id + '|' + q.id); }); }); });
-    return { erradas: erradas, outras: outras, qtd: Math.max(erradas.length, Math.min(QUESTOES_BATERIA_PDF, erradas.length + outras.length)) };
+      if (jaErrouPdf(a.id, q)) erradas.push(a.id + '|' + q.id); else if (!q.x) (tentativasPdf(a.id, q).length ? outras : ineditas).push(a.id + '|' + q.id); }); }); });
+    return { erradas: erradas, novas: ineditas, outras: outras, qtd: Math.max(erradas.length, Math.min(QUESTOES_BATERIA_PDF, erradas.length + ineditas.length + outras.length)) };
   }
   function embaralhar(l) { for (var i = l.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = l[i]; l[i] = l[j]; l[j] = t; } return l; }
   function sortearBateria(chave) {
     if (db.bateriasPdf[chave]) return;
     var c = candidatasBateria(chave.split('|')[1].split(','));
-    db.bateriasPdf[chave] = { em: Date.now(), erradas: c.erradas.length, ids: embaralhar(c.erradas.concat(embaralhar(c.outras).slice(0, Math.max(0, c.qtd - c.erradas.length)))) };
+    db.bateriasPdf[chave] = { em: Date.now(), erradas: c.erradas.length, ids: embaralhar(c.erradas.concat(embaralhar(c.novas).concat(embaralhar(c.outras)).slice(0, Math.max(0, c.qtd - c.erradas.length)))) };
     salvar();
   }
   // Situação das respostas de uma etapa: respondidas (certas/erradas), as que ainda não foram lançadas e o tempo delas.
@@ -1208,10 +1220,13 @@ var Dados = (function () {
       aulas.forEach(function (a) {
         teoria(a);
         if (antigas || a.tipo !== 'pdf' || (a.semQuestoes && !questoesDaAula(a).length)) return;
-        var chave = 'aula|' + b.id + '|' + a.id, qs = questoesDaAula(a);
-        por(etapa('aula', n, [b], chave, { aula: a, numPdf: pdfs.length > 1 ? pdfs.indexOf(a) + 1 : 0, prog: qs.length > 0, qtd: qs.length, ineditas: (a.questoes && a.questoes.ineditas) || 0 }));
+        var chave = 'aula|' + b.id + '|' + a.id, qs = questoesDaAula(a), nMeta = questoesDaMetaPdf(a).length;
+        por(etapa('aula', n, [b], chave, { aula: a, numPdf: pdfs.length > 1 ? pdfs.indexOf(a) + 1 : 0, prog: qs.length > 0, qtd: nMeta, totalPdf: qs.length, ineditas: (a.questoes && a.questoes.ineditas) || 0 }));
       });
-      if (antigas) (todas ? ['todas'] : ['impares', 'pares']).forEach(function (p) { por(etapa(p, n, [b], p + '|' + b.id)); });
+      if (antigas) (todas ? ['todas'] : ['impares', 'pares']).forEach(function (p) {
+        // Bloco começado pela regra antiga (ímpares e pares): conta como feito, sem voltar para terminar a outra metade.
+        var e = etapa(p, n, [b], p + '|' + b.id); e.concluido = true; por(e);
+      });
       else if (!aulas.length) por(etapa('todas', n, [b], 'todas|' + b.id));
       temQ[b.id] = doBloco.length > 0;
       if (doBloco.length) {
@@ -3251,7 +3266,7 @@ var Dados = (function () {
     aulasDe: aulasDe, aula: aula, aulasHistoricas: aulasHistoricas, definirAulaConcluida: definirAulaConcluida, ultimoEstudoAula: ultimoEstudoAula, nomeAula: nomeAula,
     paginasPorMeta: paginasPorMeta, definirPaginasPorMeta: definirPaginasPorMeta, totalPaginas: totalPaginas, paginasLidas: paginasLidas,
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
-    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, arqDaFicha: arqDaFicha,
+    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, questoesDaMetaPdf: questoesDaMetaPdf, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, arqDaFicha: arqDaFicha,
     respostaPdf: respostaPdf, responderPdf: responderPdf, etapaDaChave: etapaDaChave, questoesDaEtapaPdf: questoesDaEtapaPdf, sortearBateria: sortearBateria, situacaoPdf: situacaoPdf, chavePdfAtual: chavePdfAtual, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
     topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
     TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, moverMaterial: moverMaterial, cursosUsados: cursosUsados,

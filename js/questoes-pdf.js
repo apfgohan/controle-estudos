@@ -96,6 +96,9 @@ var QuestoesPdf = (function () {
     chave = Dados.chavePdfAtual(chave);
     var b = Dados.bloco((chave.split('|')[1] || '').split(',')[0]), d = b && Dados.disciplina(b.disciplinaId); if (!d) return null;
     var plano = Dados.planoTeoria(d.id), it = plano.itens.filter(function (x) { return x.chave === chave; })[0];
+    // PDF de um bloco feito pela regra antiga, ou de matéria já terminada: fora da sequência, mas dá para responder (estudo extra).
+    var x = !it && chave.split('|')[0] === 'aula' && Dados.aula(chave.split('|')[2]), n = x ? Dados.questoesDaMetaPdf(x.aula).length : 0;
+    if (n) it = { tipo: 'pdf', parte: 'aula', extra: true, bloco: x.bloco, blocos: [x.bloco], chave: chave, aula: x.aula, qtd: n, totalPdf: Dados.questoesDaAula(x.aula).length, ineditas: x.aula.questoes.ineditas || 0, prog: true, feitas: 0, acertos: 0, erros: 0, concluido: true };
     return it ? { it: it, d: d, plano: plano } : null;
   }
   function rota(chave) { return '#/questoes-pdf/' + encodeURIComponent(chave); }
@@ -177,7 +180,8 @@ var QuestoesPdf = (function () {
     // O cronômetro da leitura também serve, se ela já foi concluída (as questões foram abertas sem trocar a tarefa).
     var lida = ctx && ctx.tipo === 'teoria' && (ctx.aulaIds || []).every(function (id) { var a = Dados.aula(id); return !a || a.aula.concluido; });
     var usaCron = !!(ctx && ctx.disciplinaId === d.id && (ctx.tipo === 'questoes' || lida));
-    var daMeta = usaCron ? !!ctx.daMeta : op.daMeta != null ? !!op.daMeta : ehDaVez(d) && x.plano.pendentes[0] === it;
+    // Cronômetro da meta, mas com as questões de outra etapa abertas: é estudo extra, o ciclo não anda.
+    var daMeta = usaCron ? !!ctx.daMeta && (!!ctx.continuacao || x.plano.pendentes[0] === it || !!(ctx.pdf && Dados.chavePdfAtual(ctx.pdf.chave) === it.chave)) : op.daMeta != null ? !!op.daMeta : ehDaVez(d) && x.plano.pendentes[0] === it;
     var novas = st.lancarCertas + st.lancarErradas;
     if (!novas) { semNovas(it, d, st, usaCron ? ctx : {}, op, daMeta); return; }
     var tempo = camposTempo(usaCron ? cr.segundos : st.segundos), erro = el('div', { class: 'erro-form', hidden: true });
@@ -304,10 +308,11 @@ var QuestoesPdf = (function () {
   }
   function cabecalho(x) {
     var it = x.it, st = Dados.situacaoPdf(it.chave), aula = it.aula, sub;
-    if (it.concluido) sub = 'Etapa concluída' + (it.feitas ? ' · ' + it.acertos + ' de ' + it.feitas + ' certas (' + Math.round(it.acertos / it.feitas * 100) + '%)' : '');
+    if (it.extra) sub = Dados.nomeAula(aula) + ' · fora da sequência (estudo extra)';
+    else if (it.concluido) sub = 'Etapa concluída' + (it.feitas ? ' · ' + it.acertos + ' de ' + it.feitas + ' certas (' + Math.round(it.acertos / it.feitas * 100) + '%)' : '');
     else if (it.parte === 'bateria') sub = s.qs.length + ' questões sorteadas' + (it.jaErradas ? ', com as ' + it.jaErradas + ' que você já errou' : '');
     else if (it.parte === 'erradas') sub = s.qs.length + (s.qs.length === 1 ? ' questão para refazer' : ' questões para refazer');
-    else sub = Dados.nomeAula(aula) + (it.ineditas ? ' · ' + (it.qtd - it.ineditas) + ' do capítulo e ' + it.ineditas + ' inéditas' : '');
+    else sub = Dados.nomeAula(aula) + (it.totalPdf > it.qtd ? ' · ' + it.qtd + ' sorteadas das ' + it.totalPdf + ' do PDF' : it.ineditas ? ' · ' + (it.qtd - it.ineditas) + ' do capítulo e ' + it.ineditas + ' inéditas' : '');
     return el('div', { class: 'qp-cab' }, [
       el('a', { class: 'leitor-bt', href: '#/metas', title: 'Voltar para as metas (as respostas ficam guardadas)', 'aria-label': 'Voltar para as metas' }, UI.icone('voltar')),
       el('div', { class: 'qp-cab-texto' }, [el('h1', { text: Dados.tituloPdf(it.chave) }), el('div', { class: 'data-fraca', text: x.d.nome + ' · ' + sub })]),

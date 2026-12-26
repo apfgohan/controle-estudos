@@ -482,7 +482,7 @@ var Dashboard = (function () {
       if (atual.prog) {
         // Respondidas no programa: o botão abre as questões, com o cronômetro da meta.
         var sp = Dados.situacaoPdf(atual.chave);
-        if (atual.parte === 'aula') info = [el('strong', { text: Dados.nomeAula(atual.aula) }), ' · ' + atual.qtd + ' questões' + (atual.ineditas ? ' (' + atual.ineditas + ' inéditas)' : '')];
+        if (atual.parte === 'aula') info = [el('strong', { text: Dados.nomeAula(atual.aula) }), ' · ' + atual.qtd + ' questões' + (atual.totalPdf > atual.qtd ? ' (sorteadas das ' + atual.totalPdf + ' do PDF)' : atual.ineditas ? ' (' + atual.ineditas + ' inéditas)' : '')];
         else if (atual.parte === 'bateria') info = ['Sorteadas dos PDFs ' + (atual.blocos.length === 1 ? 'do bloco' : 'destes blocos'), atual.jaErradas ? [', com ' + (atual.jaErradas === 1 ? 'a ' : 'as '), el('strong', { text: atual.jaErradas + (atual.jaErradas === 1 ? ' que você já errou' : ' que você já errou') })] : null];
         if (sp.lancarCertas + sp.lancarErradas) info = [].concat(info, ' · ' + (sp.lancarCertas + sp.lancarErradas) + ' respondidas, a lançar');
         aulasPdf = [];

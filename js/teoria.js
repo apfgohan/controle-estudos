@@ -340,7 +340,7 @@ var Teoria = (function () {
       return el('button', { type: 'button', class: 'opcao-modo' + (ativo ? ' ativo' : ''), 'aria-pressed': String(ativo), onclick: function () {
         if (ativo) return;
         UI.confirmar(valor === 'pdf'
-          ? 'Usar as questões do PDF em ' + d.nome + '? O Modo Leitura passa a ser: a leitura de cada PDF seguida das questões dele, as erradas no fim do bloco e, a cada 3 blocos, uma bateria de 30 questões sortidas com todas as que você já errou. Os cadernos de teoria do TEC deixam de entrar na sequência (o que já foi feito neles continua no histórico).'
+          ? 'Usar as questões do PDF em ' + d.nome + '? O Modo Leitura passa a ser: a leitura de cada PDF seguida das questões dele (até 20), as erradas no fim do bloco e, a cada 3 blocos, uma bateria de 40 questões sortidas com todas as que você já errou. Os cadernos de teoria do TEC deixam de entrar na sequência (o que já foi feito neles continua no histórico).'
           : 'Voltar a usar os cadernos do TEC em ' + d.nome + '? O Modo Leitura volta às baterias dos cadernos de teoria. As questões do PDF já lançadas continuam no histórico.', function () {
           Dados.atualizarDisciplina(d.id, { questoes: valor });
           App.atualizar();
