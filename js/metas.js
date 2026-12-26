@@ -12,6 +12,7 @@ var Metas = (function () {
     erros: ['erros', 'Bateria de erros', 'alerta'],
     pdf: ['questoes', 'Questões do PDF', 'caderno2'],
     pdfErradas: ['erros', 'Erradas do PDF', 'alerta'],
+    pdfBateria: ['questoes', 'Bateria sortida', 'caderno2'],
     anotacoes: ['anotacoes', 'Anotações', 'nota']
   };
   var TIPOS_REVISAO = {
@@ -74,7 +75,7 @@ var Metas = (function () {
       }
       return { tipo: tr, titulo: titulo, detalhe: detalhe, estrelas: 0 };
     }
-    var it = x.it, tl = TIPOS_LEITURA[it.tipo === 'pdf' && it.parte === 'erradas' ? 'pdfErradas' : it.tipo] || TIPOS_LEITURA.teoria, det = '', estrelas = 0;
+    var it = x.it, tl = TIPOS_LEITURA[it.tipo === 'pdf' && it.parte === 'erradas' ? 'pdfErradas' : it.tipo === 'pdf' && it.parte === 'bateria' ? 'pdfBateria' : it.tipo] || TIPOS_LEITURA.teoria, det = '', estrelas = 0;
     if (it.tipo === 'teoria') {
       var faltam = it.aulas.filter(function (a) { return !a.concluido; });
       det = x.meta ? x.meta.aulas.map(function (u) { return Dados.nomeAula(u.aula) + (u.de ? ' · págs. ' + u.de + ' a ' + u.ate : ''); }).join(' · ') + (x.de > 1 ? ' · tarefa ' + (x.k + 1) + ' de ' + x.de : '')
@@ -88,7 +89,7 @@ var Metas = (function () {
     } else if (it.tipo === 'anotacoes') {
       det = it.caderno ? it.caderno.nome + ' · questões com anotações' : 'Cadastre o caderno de questões com anotações';
     } else if (it.tipo === 'pdf') {
-      det = it.parte === 'erradas' ? (it.qtd ? plural(it.qtd, 'questão errada', 'questões erradas') : 'Questões que você errar no PDF') : 'Questões do próprio PDF da aula';
+      det = it.parte === 'erradas' ? (it.qtd ? plural(it.qtd, 'questão errada', 'questões erradas') : 'Questões que você errar no PDF') : it.parte === 'bateria' ? 'Sorteadas, com todas as que você já errou nestes blocos' : it.aula ? Dados.nomeAula(it.aula) + (it.qtd ? ' · ' + plural(it.qtd - it.feitas, 'questão', 'questões') : ' · questões do PDF') : 'Questões do próprio PDF da aula';
     } else if (it.tipo === 'erros') {
       det = (it.caderno ? it.caderno.nome : 'Cadastre o caderno de erros') + (it.qtd ? ' · ' + plural(it.qtd - it.feitas, 'questão', 'questões') : '');
     }

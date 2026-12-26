@@ -340,7 +340,7 @@ var Teoria = (function () {
       return el('button', { type: 'button', class: 'opcao-modo' + (ativo ? ' ativo' : ''), 'aria-pressed': String(ativo), onclick: function () {
         if (ativo) return;
         UI.confirmar(valor === 'pdf'
-          ? 'Usar as questões do PDF em ' + d.nome + '? O Modo Leitura passa a ser: teoria, ímpares do bloco, pares do bloco anterior e, a cada 2 blocos, as erradas (depois de feitas todas as questões deles); no último bloco, todas as questões e as erradas que faltarem. Os cadernos de teoria do TEC deixam de entrar na sequência (o que já foi feito neles continua no histórico).'
+          ? 'Usar as questões do PDF em ' + d.nome + '? O Modo Leitura passa a ser: a leitura de cada PDF seguida das questões dele, as erradas no fim do bloco e, a cada 3 blocos, uma bateria de 30 questões sortidas com todas as que você já errou. Os cadernos de teoria do TEC deixam de entrar na sequência (o que já foi feito neles continua no histórico).'
           : 'Voltar a usar os cadernos do TEC em ' + d.nome + '? O Modo Leitura volta às baterias dos cadernos de teoria. As questões do PDF já lançadas continuam no histórico.', function () {
           Dados.atualizarDisciplina(d.id, { questoes: valor });
           App.atualizar();
@@ -352,7 +352,7 @@ var Teoria = (function () {
       el('span', { class: 'rotulo-pequeno', text: 'Questões do Modo Leitura' }),
       el('div', { class: 'opcoes-modo' }, [
         op('tec', 'Questões do TEC', 'Cadernos de teoria por bloco, em 3 baterias'),
-        op('pdf', 'Questões do PDF', 'Ímpares, pares e erradas do próprio material; o TEC entra só no Modo Revisão')
+        op('pdf', 'Questões do PDF', 'Respondidas no programa, logo após cada PDF; erradas por bloco e bateria a cada 3 blocos. O TEC entra só no Modo Revisão')
       ])
     ]);
   }
@@ -720,6 +720,9 @@ var Teoria = (function () {
     var sub = a.concluido ? 'Concluída' + (a.dataConclusao ? ' em ' + UI.fmtData(a.dataConclusao) : '') + (a.herdado ? ' (antes da troca)' : '')
       : (lei.total ? (lei.lidas ? lei.lidas + ' de ' + lei.total + ' páginas lidas · ' : lei.total + ' páginas · ') : '') + (ultimo ? 'pendente · último estudo em ' + UI.fmtData(ultimo) : 'pendente');
     sub = sub.charAt(0).toUpperCase() + sub.slice(1);
+    var doPdf = a.tipo === 'pdf' && Dados.questoesPdf(d.id), nq = doPdf ? Dados.questoesDaAula(a).length : 0, chaveQ = 'aula|' + b.id + '|' + a.id;
+    if (nq) sub += ' · ' + nq + ' questões';
+    else if (doPdf && a.questoes) sub += ' · questões não reconhecidas no PDF';
     return el('div', { class: 'aula' + (a.concluido ? ' concluida' : '') }, [
       el('button', { type: 'button', class: 'btn-check' + (a.concluido ? ' marcado' : ''), title: a.concluido ? 'Desmarcar como concluída' : 'Marcar como concluída',
         onclick: function () { Dados.definirAulaConcluida(a.id, !a.concluido); App.atualizar(); } }, UI.icone('check')),
@@ -730,13 +733,14 @@ var Teoria = (function () {
           a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir a aula', text: a.nome }) : el('span', { title: 'Sem link — cadastre na engrenagem', text: a.nome }),
           a.curso ? el('span', { class: 'aula-curso', text: '· ' + a.curso }) : null
         ]),
-        el('div', { class: 'aula-sub', text: sub }),
+        el('div', { class: 'aula-sub' }, [sub, doPdf && a.semQuestoes && !nq ? [' · sem questões (', el('button', { type: 'button', class: 'link', text: 'desfazer', onclick: function () { Dados.definirSemQuestoes(a.id, false); App.atualizar(); } }), ')'] : null]),
         lei.total && !a.concluido && lei.lidas ? el('div', { class: 'aula-paginas' }, UI.barra(lei.lidas / lei.total * 100)) : null
       ]),
       el('div', { class: 'aula-acoes' }, [
         a.tipo === 'pdf' && PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler', href: '#/leitor/' + a.id, title: 'Ler o PDF no programa' }, [UI.icone('livro'), 'Ler']) : null,
         a.tipo === 'pdf' && a.arquivo && a.arquivo.driveId && !PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler', href: '#/leitor/' + a.id, title: 'O PDF está no Google Drive: é baixado para este aparelho na primeira vez' }, [UI.icone('livro'), 'Ler']) : null,
         a.tipo === 'pdf' && a.arquivo && !a.arquivo.driveId && !PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler fora', href: '#/leitor/' + a.id, title: 'O PDF foi enviado em outro aparelho e ainda não está no Google Drive: envie o arquivo aqui' }, [UI.icone('livro'), 'Enviar PDF']) : null,
+        nq ? el('a', { class: 'btn btn-ler', href: QuestoesPdf.rota(chaveQ), title: 'Responder as questões deste PDF' }, [UI.icone('caderno2'), 'Questões']) : null,
         window.Sessao ? UI.botao('Lançar estudo', function () { Sessao.abrir({ disciplinaId: d.id, tipo: 'teoria', aulaIds: [a.id] }); }, 'btn-lancar', 'play') : null,
         UI.botaoEngrenagem(function () { editarAula(b, a); }, 'Editar aula')
       ])

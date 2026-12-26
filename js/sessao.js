@@ -103,14 +103,16 @@ var Sessao = (function () {
       ])])
     ], [{ texto: 'Começar as questões', classe: 'btn-primario', acao: function () {
       // Revisando na aba Anki: volta para a meta (as questões).
-      if (location.hash.indexOf('#/anki/estudar') === 0) location.hash = '#/metas';
+      var pdf = cron && cron.contexto && cron.contexto.pdf;
+      if (pdf && pdf.prog) QuestoesPdf.abrir(pdf.chave);
+      else if (location.hash.indexOf('#/anki/estudar') === 0) location.hash = '#/metas';
     } }], { icone: 'caderno2' });
   }
 
   function conferirAviso() {
     conferirAnki();
     if (!cron || !cron.inicio || !cron.aviso || cron.avisado) return;
-    if (segundosCron() < cron.aviso * 60) return;
+    if ((cron.base || 0) + segundosCron() < cron.aviso * 60) return; // base: o que já foi lançado nesta sessão de estudo
     cron.avisado = true;
     gravarCron(cron);
     tocarAviso();
@@ -138,7 +140,7 @@ var Sessao = (function () {
   function mudarAviso() {
     escolherAviso(cron.aviso || 0, 'Aviso do cronômetro', 'Salvar', function (min) {
       cron.aviso = min;
-      cron.avisado = !!min && segundosCron() >= min * 60; // tempo já passado: não toca de novo
+      cron.avisado = !!min && (cron.base || 0) + segundosCron() >= min * 60; // tempo já passado: não toca de novo
       gravarCron(cron);
     });
   }
@@ -147,6 +149,11 @@ var Sessao = (function () {
     if (aviso == null) aviso = contexto && contexto.daMeta ? avisoDaMeta() : contexto && contexto.tipo === 'anki' ? 0 : ultimoAviso();
     gravarCron({ inicio: Date.now(), acumulado: 0, contexto: contexto || null, aviso: aviso, avisado: false });
   }
+  // A meta foi lançada e a sessão de estudo segue para a próxima: o tempo recomeça para ela (o aviso continua valendo pelo total).
+  function trocarCron(contexto) {
+    if (!cron) { iniciarCron(contexto); return; }
+    gravarCron({ inicio: Date.now(), acumulado: 0, contexto: contexto, aviso: cron.aviso, avisado: cron.avisado, base: (cron.base || 0) + segundosCron() });
+  }
   function pausarCron() { cron.acumulado = segundosCron(); cron.inicio = null; gravarCron(cron); }
   function retomarCron() { cron.inicio = Date.now(); gravarCron(cron); }
   function finalizarCron() {
@@ -154,7 +161,12 @@ var Sessao = (function () {
     abrir(Object.assign({}, cron.contexto || {}, { segundos: segundosCron(), doCronometro: true }));
   }
   function descartarCron() {
-    UI.confirmar('Descartar o tempo marcado no cronômetro (' + UI.fmtDuracao(segundosCron()) + ')?', function () { gravarCron(null); }, 'Descartar');
+    UI.confirmar('Descartar o tempo marcado no cronômetro (' + UI.fmtDuracao(segundosCron()) + ')?', function () {
+      // As metas já lançadas nesta sessão contam: o ciclo, que esperava o fim dela, avança.
+      var seguia = !!(cron && cron.contexto && cron.contexto.continuacao);
+      gravarCron(null);
+      if (seguia) { Dados.avancarCiclo(1); App.atualizar(); }
+    }, 'Descartar');
   }
 
   function botaoMini(texto, acao, classe, titulo) {
@@ -183,7 +195,7 @@ var Sessao = (function () {
     var alcancou = !!(cron.aviso && cron.avisado);
     caixa.appendChild(el('div', { class: 'cron-ativo' + (cron.inicio ? ' rodando' : '') + (alcancou ? ' meta-ok' : '') }, [
       el('span', { class: 'cron-ponto' }),
-      el('span', { class: 'cron-tempo', id: 'cron-tempo', text: UI.fmtDuracao(segundosCron()) }),
+      el('span', { class: 'cron-tempo', id: 'cron-tempo', text: UI.fmtDuracao(segundosCron()), title: cron.base ? 'Tempo desta meta. Antes dela, já foram lançados ' + UI.fmtDuracao(cron.base) + ' nesta sessão.' : null }),
       alcancou ? el('span', { class: 'cron-meta-ok', text: 'meta ✓', title: 'Tempo de ' + fmtAviso(cron.aviso) + ' alcançado' }) : null,
       cron.contexto && cron.contexto.ankiAntes ? el('span', { class: 'cron-fase' + (faseAnki() ? ' anki' : ''),
         title: faseAnki() ? 'Revisão no Anki: ' + MINUTOS_ANKI_ANTES + ' min antes das questões' : 'Revisão no Anki concluída: questões',
@@ -222,6 +234,8 @@ var Sessao = (function () {
     var op = opcoes || {};
     var existente = op.sessaoId ? Dados.sessao(op.sessaoId) : null;
     if ((existente && existente.tipo === 'anki') || (!existente && op.tipo === 'anki')) return abrirAnki(op);
+    // Questões respondidas no programa: os acertos e erros vêm das respostas.
+    if (!existente && op.pdf && op.pdf.prog && !op.aMao) return QuestoesPdf.lancar(op.pdf.chave, op);
     var discs = Dados.disciplinas();
     if (!discs.length) {
       UI.aviso('Cadastre uma disciplina primeiro');
@@ -322,11 +336,12 @@ var Sessao = (function () {
 
     function mostrarErro(msg) { erro.textContent = msg; erro.hidden = false; return false; }
 
-    function salvar() {
+    // seguir: lança a teoria e continua a mesma sessão de estudo nas questões do PDF (o ciclo só anda no fim).
+    function salvar(seguir) {
       erro.hidden = true;
       if (!data.value) return mostrarErro('Informe a data.');
       if (est.segundos <= 0) return mostrarErro('Informe o tempo de estudo.');
-      var campos = { data: data.value, disciplinaId: est.disciplinaId, tipo: est.tipo, segundos: est.segundos, anotacao: anotacao.value, daMeta: travado };
+      var campos = { data: data.value, disciplinaId: est.disciplinaId, tipo: est.tipo, segundos: est.segundos, anotacao: anotacao.value, daMeta: travado, continua: seguir === true };
       if (est.tipo === 'teoria') {
         if (!est.resumo && !est.lei && !Dados.ehGrupo(est.disciplinaId) && Dados.progressoTeoria(est.disciplinaId).total && !est.aulaIds.length) return mostrarErro('Marque a(s) aula(s) estudada(s).');
         campos.resumo = est.resumo;
@@ -337,6 +352,7 @@ var Sessao = (function () {
           var xa = Dados.aula(est.aulaIds[ip]), np = Number(est.paginas[est.aulaIds[ip]]) || 0;
           if (!xa || !np) continue;
           var la = Dados.leituraAula(Object.assign({}, xa.aula, { concluido: false }), est.sessaoId);
+          if (seguir === true && la.total && la.lidas + np < la.total) return mostrarErro('Para seguir para as questões, a leitura precisa chegar ao fim da teoria: faltam ' + (la.total - la.lidas) + ' páginas.');
           if (la.total && la.lidas + np > la.total) return mostrarErro(Dados.nomeAula(xa.aula) + ' tem ' + la.total + ' páginas e ' + la.lidas + ' já foram lidas: informe no máximo ' + (la.total - la.lidas) + '.');
         }
         campos.topicoIds = est.topicoIds; // sessões antigas guardam os tópicos estudados
@@ -390,7 +406,8 @@ var Sessao = (function () {
         (campos.revisados || []).forEach(function (r) { Dados.marcarRevisto(est.disciplinaId, r.chave, true, data.value); });
       }
       if (!existente) Dados.fecharMeta();
-      if (op.doCronometro) gravarCron(null);
+      if (seguir === true) QuestoesPdf.seguirPara(Dados.chavePdfAtual('aula|-|' + est.aulaIds[0]), { daMeta: true, continuacao: true });
+      else if (op.doCronometro) gravarCron(null);
       App.atualizar();
       var ganho = Patentes.aposLancar(patenteAntes);
       var xpTexto = ganho > 0 ? ' · +' + UI.fmtNum(ganho) + ' XP' : Patentes.calcular().travado ? ' · XP no limite da patente' : '';
@@ -415,7 +432,10 @@ var Sessao = (function () {
         UI.aviso('Cronômetro iniciado. Clique em "Finalizar" no topo quando terminar.');
       } });
     }
-    botoes.push({ texto: existente ? 'Salvar alterações' : 'Lançar estudo', classe: 'btn-primario', acao: salvar });
+    // Leitura de um PDF com as questões no programa: dá para terminar e já ir para elas, na mesma sessão.
+    var aulaQ = travado && est.tipo === 'teoria' && est.aulaIds.length === 1 && Dados.questoesPdf(est.disciplinaId) && Dados.aula(est.aulaIds[0]);
+    if (aulaQ && Dados.questoesDaAula(aulaQ.aula).length) botoes.push({ texto: 'Lançar e ir para as questões', classe: 'btn-secundario', acao: function () { return salvar(true); } });
+    botoes.push({ texto: existente ? 'Salvar alterações' : 'Lançar estudo', classe: 'btn-primario', acao: function () { return salvar(); } });
 
     desenharTipo();
     desenharArea();
@@ -831,7 +851,7 @@ var Sessao = (function () {
   function cronometro() {
     if (!cron) return null;
     var x = cron.contexto || {}, d = Dados.disciplina(x.disciplinaId);
-    return { segundos: segundosCron(), rodando: !!cron.inicio, daMeta: !!x.daMeta, disciplinaId: x.disciplinaId || null,
+    return { contexto: cron.contexto || null, base: cron.base || 0, segundos: segundosCron(), rodando: !!cron.inicio, daMeta: !!x.daMeta, disciplinaId: x.disciplinaId || null,
       nome: x.tipo === 'anki' ? 'Anki' : d ? d.nome + (x.daMeta ? '' : ' (estudo extra)') : 'estudo sem matéria' };
   }
 
@@ -851,7 +871,9 @@ var Sessao = (function () {
   return {
     abrir: abrir, historico: historico, iniciarCronometro: iniciarCronometro, cronometroAtivo: function () { return !!cron; }, estadoAnki: estadoAnki, segundosDaMeta: segundosDaMeta, cronometro: cronometro,
     pausarCronometro: function () { if (cron && cron.inicio) pausarCron(); }, retomarCronometro: function () { if (cron && !cron.inicio) retomarCron(); },
-    finalizarCronometro: function () { if (cron) finalizarCron(); },
+    finalizarCronometro: function () { if (cron) finalizarCron(); }, trocarCronometro: trocarCron, encerrarCronometro: function () { if (cron) gravarCron(null); },
+    // Abriu as questões antes de terminar os 10 min de Anki: a fase do Anki acaba ali, sem o aviso.
+    questoesAbertas: function () { if (faseAnki()) { cron.ankiFeito = true; gravarCron(cron); } },
     descrever: descrever, seloTipo: seloTipo, confirmarExclusao: confirmarExclusao
   };
 })();

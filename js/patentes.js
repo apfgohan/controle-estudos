@@ -93,8 +93,8 @@ var Patentes = (function () {
         }
         // Questões do PDF: a primeira vez que a etapa é lançada conta como etapa concluída.
         if (l.pdf && l.pdf.chave) {
-          var kp = 'pdf|' + l.pdf.chave, nova = !acum[kp];
-          acum[kp] = (acum[kp] || 0) + n;
+          var kp = 'pdf|' + l.pdf.chave, nova = !acum[kp] && (!l.pdf.prog || l.pdf.fim); // no programa, só quando a última questão é lançada
+          if (nova) acum[kp] = true;
           if (nova) { g.etapas++; reg.etapas++; }
           return;
         }

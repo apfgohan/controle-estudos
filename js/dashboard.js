@@ -430,7 +430,8 @@ var Dashboard = (function () {
   }
 
   function textoEtapa(it) {
-    if (it.tipo === 'teoria') return 'Estudar Teoria do ' + it.bloco.nome;
+    if (it.tipo === 'teoria') return it.numPdf ? 'Estudar a teoria do PDF ' + it.numPdf + ' do ' + it.bloco.nome : 'Estudar Teoria do ' + it.bloco.nome;
+    if (it.tipo === 'pdf' && it.parte === 'bateria') return 'Resolver a bateria de ' + it.qtd + ' questões ' + Dados.tituloPdf(it.chave).replace(/^Bateria /, '');
     if (it.tipo === 'favoritas') {
       var alvo = it.grupo === 'duvidas' ? 'em que fiquei em dúvida' : 'que errei 2x ou mais';
       var resta = it.qtd ? it.qtd - it.feitas : 0;
@@ -439,7 +440,7 @@ var Dashboard = (function () {
         : 'Resolver as questões favoritadas ' + alvo;
     }
     if (it.tipo === 'anotacoes') return 'Resolver as questões com anotações';
-    if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver ' + (it.parte === 'todas' ? '' : 'as ') + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ').replace(/^Todas /, 'todas ') + ' (PDF)';
+    if (it.tipo === 'pdf') return it.parte === 'erradas' ? 'Refazer as ' + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ') : 'Resolver ' + (it.parte === 'todas' ? '' : 'as ') + Dados.tituloPdf(it.chave).replace(/^Questões /, 'questões ').replace(/^Todas /, 'todas ') + (it.parte === 'aula' ? '' : ' (PDF)');
     if (it.tipo === 'erros') return 'Realizar a bateria de erros ' + (it.par.blocos.length === 1 ? 'do ' : 'dos ') + Dados.nomePar(it.par);
     return 'Realizar a ' + it.numero + 'ª bateria de questões do ' + it.bloco.nome;
   }
@@ -477,14 +478,27 @@ var Dashboard = (function () {
       atual.blocos.forEach(function (b) { Dados.aulasDe(b.id).forEach(function (a) { if (a.tipo === 'pdf') aulasPdf.push(a); }); });
       info = atual.parte === 'erradas' ? [el('strong', { text: atual.qtd + (atual.qtd === 1 ? ' questão errada' : ' questões erradas') }), ' nas questões do PDF ' + (atual.blocos.length === 1 ? 'deste bloco' : 'destes blocos')]
         : aulasPdf.length === 1 ? ['Questões do próprio material: ', el('strong', { text: Dados.nomeAula(aulasPdf[0]) })] : 'Questões do próprio material da aula';
+      if (atual.aula) { aulasPdf = [atual.aula]; info = ['Questões do próprio PDF: ', el('strong', { text: Dados.nomeAula(atual.aula) })]; }
+      if (atual.prog) {
+        // Respondidas no programa: o botão abre as questões, com o cronômetro da meta.
+        var sp = Dados.situacaoPdf(atual.chave);
+        if (atual.parte === 'aula') info = [el('strong', { text: Dados.nomeAula(atual.aula) }), ' · ' + atual.qtd + ' questões' + (atual.ineditas ? ' (' + atual.ineditas + ' inéditas)' : '')];
+        else if (atual.parte === 'bateria') info = ['Sorteadas dos PDFs ' + (atual.blocos.length === 1 ? 'do bloco' : 'destes blocos'), atual.jaErradas ? [', com ' + (atual.jaErradas === 1 ? 'a ' : 'as '), el('strong', { text: atual.jaErradas + (atual.jaErradas === 1 ? ' que você já errou' : ' que você já errou') })] : null];
+        if (sp.lancarCertas + sp.lancarErradas) info = [].concat(info, ' · ' + (sp.lancarCertas + sp.lancarErradas) + ' respondidas, a lançar');
+        aulasPdf = [];
+        acao = UI.botao(sp.feitas ? 'Continuar as questões' : 'Resolver as questões', function () { QuestoesPdf.comecar(atual.chave, Object.assign({ daMeta: true, disciplinaId: d.id }, op)); }, 'btn-primario', 'play');
+      } else if (atual.parte === 'aula') {
+        detalhe = el('p', { class: 'data-fraca' }, [PdfsDados.temPdf(atual.aula.id) ? 'O programa não reconheceu questões neste PDF: resolva nele e lance os totais. ' : 'Envie o PDF na aba Teoria para responder as questões no programa, ou resolva fora e lance os totais. ',
+          el('button', { type: 'button', class: 'link', text: 'Este PDF não tem questões', onclick: function () { Dados.definirSemQuestoes(atual.aula.id, true); App.atualizar(); UI.aviso('Etapa retirada. Para desfazer, vá à aula na aba Teoria.'); } })]);
+      }
       if (aulasPdf.length === 1 && PdfsDados.temPdf(aulasPdf[0].id)) botaoLer = el('a', { class: 'rc-tec', href: '#/leitor/' + aulasPdf[0].id }, [UI.icone('livro'), 'Abrir PDF']);
-      detalhe = aulasPdf.length < 2 ? null : el('div', null, [
+      if (aulasPdf.length > 1) detalhe = el('div', null, [
         el('ul', { class: 'rec-topicos' }, aulasPdf.slice(0, 4).map(function (a) {
           var ler = PdfsDados.temPdf(a.id) ? el('a', { class: 'btn btn-ler rec-abrir-pdf', href: '#/leitor/' + a.id }, [UI.icone('livro'), 'Abrir PDF']) : null;
           return el('li', null, [a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', text: Dados.nomeAula(a) }) : Dados.nomeAula(a), ler]);
         }).concat(aulasPdf.length > 4 ? [el('li', { class: 'data-fraca', text: '+ ' + (aulasPdf.length - 4) + ' PDFs' })] : []))
       ]);
-      op = { tipo: 'questoes', pdf: { chave: atual.chave, parte: atual.parte, titulo: Dados.tituloPdf(atual.chave), qtd: atual.parte === 'erradas' ? atual.qtd : 0 } };
+      op = { tipo: 'questoes', pdf: { chave: atual.chave, parte: atual.parte, titulo: Dados.tituloPdf(atual.chave), prog: atual.prog || undefined, qtd: atual.parte === 'erradas' ? atual.qtd : 0 } };
     } else if (atual.tipo === 'favoritas') {
       var cf = atual.caderno;
       if (!cf) {
@@ -569,7 +583,7 @@ var Dashboard = (function () {
     if (ankiAntes) op.ankiAntes = true;
     // Erros de todos os blocos (fim do Modo Leitura) e favoritadas: aproveitar as questões para aprimorar o resumo.
     var todosOsErros = (atual.tipo === 'erros' && atual.par && atual.par.blocos.length === plano.blocos) ||
-      (atual.tipo === 'pdf' && atual.parte === 'erradas' && atual.blocos.length === plano.blocos);
+      (atual.tipo === 'pdf' && atual.parte === 'erradas' && plano.blocos > 1 && atual.blocos.length === plano.blocos);
     var resumoAviso = todosOsErros ? avisoResumo(d, 'Estas são as questões que você errou em todo o Modo Leitura: o melhor material para completar o resumo antes do Modo Revisão.')
       : atual.tipo === 'favoritas' ? avisoResumo(d, 'As dúvidas mostram o que o resumo ainda não explica bem.') : null;
     var no = comMeta(op, d, el('div', { class: 'recomendacao rc-compacta rc-c rec-' + corEtapa(atual) }, [
@@ -595,7 +609,7 @@ var Dashboard = (function () {
   }
   function rotuloEtapa(it) {
     return it.tipo === 'teoria' ? 'Teoria' : it.tipo === 'favoritas' ? 'Favoritadas' : it.tipo === 'erros' ? 'Bateria de erros' : it.tipo === 'anotacoes' ? 'Anotações'
-      : it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'Erradas do PDF' : 'Questões do PDF') : 'Bateria de questões';
+      : it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'Erradas do PDF' : it.parte === 'bateria' ? 'Bateria sortida' : 'Questões do PDF') : 'Bateria de questões';
   }
 
   // Quadro dos 10 min de Anki antes das questões, com a revisão no próprio programa (aba Anki): os cards dos blocos
@@ -921,8 +935,8 @@ var Dashboard = (function () {
     var nome, sub;
     if (it.tipo === 'teoria') {
       var prontos = it.aulas.filter(function (a) { return a.concluido; }).length;
-      nome = 'Teoria';
-      sub = prontos && !it.concluido ? prontos + '/' + it.aulas.length + ' aulas' : it.bloco.nome;
+      nome = it.numPdf ? 'Leitura PDF ' + it.numPdf : 'Teoria';
+      sub = it.aula && !it.concluido && Dados.leituraAula(it.aula).lidas ? Dados.leituraAula(it.aula).lidas + '/' + Dados.leituraAula(it.aula).total + ' págs.' : prontos && !it.concluido ? prontos + '/' + it.aulas.length + ' aulas' : it.bloco.nome;
     } else if (it.tipo === 'favoritas') {
       nome = it.grupo === 'duvidas' ? 'Dúvidas' : 'Errei 2x+';
       sub = it.rodada && it.rodada.vazia ? 'Sem questões' : it.feitas && it.qtd ? it.feitas + '/' + it.qtd : 'Favoritadas';
@@ -930,8 +944,8 @@ var Dashboard = (function () {
       nome = 'Anotações';
       sub = it.caderno ? (it.feitas && !it.concluido ? it.feitas + ' feitas' : 'Favoritadas') : 'Cadastrar caderno';
     } else if (it.tipo === 'pdf') {
-      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : it.parte === 'todas' ? 'Todas' : 'Erradas';
-      sub = it.parte === 'erradas' ? (it.semErros ? 'Sem erros · ' : '') + (it.blocos.length === 1 ? it.blocos[0].nome : Dados.nomePar({ blocos: it.blocos })) : it.bloco.nome;
+      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : it.parte === 'todas' ? 'Todas' : it.parte === 'aula' ? 'Questões' + (it.numPdf ? ' PDF ' + it.numPdf : '') : it.parte === 'bateria' ? 'Bateria' : 'Erradas';
+      sub = it.parte === 'erradas' ? (it.semErros ? 'Sem erros · ' : '') + (it.blocos.length === 1 ? it.blocos[0].nome : Dados.nomePar({ blocos: it.blocos })) : it.parte === 'bateria' ? it.qtd + ' · ' + Dados.nomePar({ blocos: it.blocos }) : it.parte === 'aula' && it.qtd ? (it.feitas && !it.concluido ? it.feitas + '/' : '') + it.qtd + ' questões' : it.bloco.nome;
     } else if (it.tipo === 'erros') {
       nome = 'Erros';
       sub = (it.feitas && !it.concluido ? it.feitas + '/' + it.qtd + ' · ' : '') + Dados.nomePar(it.par);

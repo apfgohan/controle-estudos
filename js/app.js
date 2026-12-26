@@ -12,7 +12,8 @@ var App = (function () {
     anki: Anki.render,
     backup: Backup.render,
     configuracoes: Configuracoes.render,
-    leitor: Leitor.render
+    leitor: Leitor.render,
+    'questoes-pdf': QuestoesPdf.render
   };
   var ROTA_INICIAL = 'metas';
 

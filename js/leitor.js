@@ -139,8 +139,14 @@ var Leitor = (function () {
         Dados.definirArquivoAula(a.id, { nome: arquivo.name, tamanho: arquivo.size, paginas: n });
         // Vai também para o Google Drive (fila: se estiver sem internet ou sem permissão, sobe depois).
         if (window.Drive && Drive.configurado()) Drive.enviarPdf(a.id);
-        UI.aviso(window.Drive && Drive.configurado() && Drive.ligado() ? 'PDF guardado (' + n + ' páginas) · enviando para o Google Drive' : 'PDF guardado neste aparelho (' + n + ' páginas)');
-        return n;
+        var noDrive = window.Drive && Drive.configurado() && Drive.ligado() ? ' · enviando para o Google Drive' : '', x = Dados.aula(a.id);
+        if (!x || !Dados.questoesPdf(x.bloco.disciplinaId)) { UI.aviso(noDrive ? 'PDF guardado (' + n + ' páginas)' + noDrive : 'PDF guardado neste aparelho (' + n + ' páginas)'); return n; }
+        // Questões do PDF: separa a teoria das questões, que passam a ser respondidas no programa.
+        UI.aviso('Lendo as questões do PDF…');
+        return QuestoesPdf.processar(a.id).then(function (g) {
+          var f = Dados.aula(a.id).aula.questoes || {};
+          UI.aviso(g.questoes.length ? f.teoria + ' páginas de teoria e ' + g.questoes.length + ' questões' + noDrive : 'PDF guardado, mas nenhuma questão foi reconhecida nele' + noDrive); return n;
+        }, function (e) { console.error(e); UI.aviso('PDF guardado, mas não foi possível ler as questões'); return n; });
       });
     }).catch(function (e) { if (e && e.message !== 'não é PDF') { console.error(e); UI.aviso('Não foi possível ler esse PDF'); } throw e; });
   }
@@ -166,9 +172,10 @@ var Leitor = (function () {
     carregarCaneta().then(function (ok) { if (ok && v && v.doc === doc) v.paginas.forEach(function (p) { if (p.desenhada) desenharItens(p.n); }); });
     var noite = false;
     try { noite = localStorage.getItem(CHAVE_NOITE) === '1'; } catch (e) { /* preferência */ }
-    var lei = Dados.leituraAula(x.aula);
+    var lei = Dados.leituraAula(x.aula), fq = Dados.questoesPdf(x.bloco.disciplinaId) && Dados.questoesDaAula(x.aula).length && !pdfInteiro[x.aula.id] ? x.aula.questoes : null;
+    if (fq && !(fq.teoria > 0 && fq.teoria <= doc.numPages)) fq = null;
     v = {
-      aulaId: x.aula.id, x: x, doc: doc, raiz: caixa, total: doc.numPages, itens: rec.itens.slice(), ultima: rec.ultimaPagina || 0,
+      aulaId: x.aula.id, x: x, doc: doc, raiz: caixa, total: fq ? fq.teoria : doc.numPages, corte: fq && fq.corta ? fq.y : 0, itens: rec.itens.slice(), ultima: rec.ultimaPagina || 0,
       zoom: 1, base: 1, paginas: [], visiveis: {}, ocupado: false, atual: 1, desdeAtual: Date.now(), notaModo: false, textos: {}, busca: { termo: '', pos: 0 },
       paginaPedida: pagina, noite: noite
     };
@@ -194,6 +201,7 @@ var Leitor = (function () {
         v.paginas.push({ n: i, el: pg, desenhada: false, escala: 0 });
         v.area.appendChild(pg);
       }
+      if (fq) v.area.appendChild(fimTeoria(x));
       v.observador = new IntersectionObserver(function (es) {
         es.forEach(function (e) { var n = Number(e.target.getAttribute('data-pagina')); if (e.isIntersecting) v.visiveis[n] = true; else delete v.visiveis[n]; });
         processarFila();
@@ -209,6 +217,18 @@ var Leitor = (function () {
       if (!v || !document.body.contains(v.raiz)) return;
       if (Date.now() - v.desdeAtual >= SEGUNDOS_LIDA * 1000) marcarLida(v.aulaId, v.atual);
     }, 1000);
+  }
+
+  // Matéria com as questões do PDF: o leitor mostra só a teoria e termina com o convite para as questões.
+  var pdfInteiro = {};
+  function fimTeoria(x) {
+    var n = Dados.questoesDaAula(x.aula).length, st = Dados.situacaoPdf('aula|' + x.bloco.id + '|' + x.aula.id);
+    return el('div', { class: 'leitor-fim' }, [
+      el('strong', { text: 'Fim da teoria' }),
+      el('span', { text: st.feitas ? st.feitas + ' de ' + n + ' questões deste PDF respondidas.' : 'Este PDF tem ' + n + ' questões para responder no programa.' }),
+      UI.botao(st.feitas ? 'Ir para as questões' : 'Começar as questões', function () { QuestoesPdf.depoisDaTeoria(x.aula.id); }, 'btn-primario', 'play'),
+      el('button', { type: 'button', class: 'link', text: 'Mostrar o PDF inteiro', onclick: function () { pdfInteiro[x.aula.id] = true; fechar(); App.atualizar(); } })
+    ]);
   }
 
   function escala() { return v.base * v.zoom; }
@@ -263,6 +283,7 @@ var Leitor = (function () {
       var tinta = criarTinta(p, vp1);
       p.el.innerHTML = '';
       p.el.appendChild(canvas); p.el.appendChild(grifos); p.el.appendChild(texto); p.el.appendChild(links); p.el.appendChild(tinta); p.el.appendChild(notas);
+      if (v.corte && n === v.total) p.el.appendChild(el('div', { class: 'pdf-corte', style: { top: v.corte * 100 + '%' } }, el('span', { text: 'As questões começam aqui' })));
       p.grifos = grifos; p.notas = notas; p.texto = texto; p.links = links; p.tinta = tinta;
       var ctx = canvas.getContext('2d');
       return page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise.then(function () {
