@@ -3130,3 +3130,4 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
   .qp-botoes { flex-wrap: wrap; } .qp-resumo { grid-template-columns: repeat(2, 1fr); }
 }.qp .btn:disabled { opacity: .45; cursor: default; }
 .qp-par { display: block; height: .75em; overflow: hidden; }
+.divisao-ti ol { padding-top: 12px; }

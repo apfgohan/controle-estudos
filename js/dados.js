@@ -602,6 +602,34 @@ var Dados = (function () {
     salvar();
     return { grupo: ex, materias: novas };
   }
+  // Tecnologia da Informação: começa depois de Fluência de Dados e se junta a ela na revisão.
+  var TI_BLOCOS = [
+    ['Governança de Dados'],
+    ['Segurança da Informação', 'Computação em Nuvem'],
+    ['Python'],
+    ['Metodologias Ágeis: Scrum, XP e Kanban']];
+  // A Fluência de Dados à espera de TI (null = TI já cadastrada, dispensada ou não há Fluência).
+  function fluenciaParaTI() { return db.migracoes.tiAdicionada || acharMateria(/tecnologia da informacao|^ti$/) ? null : acharMateria(/fluencia de dados/); }
+  function dispensarTI() { db.migracoes.tiAdicionada = true; salvar(); }
+  function adicionarTI() {
+    var fl = fluenciaParaTI();
+    if (!fl) return null;
+    var d = criarDisciplina({ nome: 'Tecnologia da Informação', cor: '#3f8fd0', peso: fl.peso });
+    TI_BLOCOS.forEach(function (aulas, k) {
+      db.blocos.push({
+        id: novoId(), disciplinaId: d.id, nome: 'Bloco ' + String(k + 1).padStart(2, '0'), ordem: k + 1,
+        materiais: aulas.map(function (nome) { return { id: novoId(), concluido: false, dataConclusao: null, tipo: 'pdf', nome: nome, curso: 'Estratégia', link: '', paginas: 60 }; })
+      });
+    });
+    moverDisciplina(d.id, materias().map(function (x) { return x.id; }).indexOf(fl.id) + 1);
+    definirDependencia(d.id, fl.id);
+    var g = fl.grupoId || criarGrupo('Fluência de Dados e TI', fl).id;
+    if (!fl.grupoId) definirGrupo(fl.id, g);
+    definirGrupo(d.id, g);
+    db.migracoes.tiAdicionada = true;
+    salvar();
+    return d;
+  }
   // Põe a matéria na posição "pos" (0 = a mais importante) e renumera as outras.
   function moverDisciplina(id, pos) {
     var lista = materias(), d = disciplina(id);
@@ -3234,6 +3262,7 @@ var Dados = (function () {
     novoId: novoId,
     porOrdem: porOrdem,
     disciplinas: disciplinas, disciplina: disciplina, materias: materias, ordemImportancia: ordemImportancia,
+    TI_BLOCOS: TI_BLOCOS, fluenciaParaTI: fluenciaParaTI, dispensarTI: dispensarTI, adicionarTI: adicionarTI,
     ehGrupo: ehGrupo, grupos: grupos, grupoAtivo: grupoAtivo, membrosDoGrupo: membrosDoGrupo, membrosFundidos: membrosFundidos, materiaNoCiclo: materiaNoCiclo,
     idsDaUnidade: idsDaUnidade, unidadeQuestoes: unidadeQuestoes, unidadesQuestoes: unidadesQuestoes, idsQuestoes: idsQuestoes, donaRevisao: donaRevisao, fontesRevisao: fontesRevisao, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
     EXATAS_GUIA: EXATAS_GUIA, acharMateria: acharMateria, exatasParaSeparar: exatasParaSeparar, separarExatas: separarExatas, dispensarSeparacaoExatas: dispensarSeparacaoExatas, blocosDeTeoria: blocosDeTeoria,

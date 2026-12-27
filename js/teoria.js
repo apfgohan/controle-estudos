@@ -44,6 +44,13 @@ var Teoria = (function () {
       el('button', { type: 'button', class: 'link', text: 'Agora não', onclick: function () { Dados.dispensarSeparacaoExatas(); App.atualizar(); } }),
       UI.botao('Ver divisão e adicionar', separarExatas, 'btn-primario')
     ]));
+    var fl = Dados.fluenciaParaTI();
+    if (fl) raiz.appendChild(el('div', { class: 'separar-exatas' }, [
+      UI.icone('link'),
+      el('div', null, [el('strong', { text: 'Adicionar Tecnologia da Informação' }), el('span', { text: '4 blocos. Só começa depois de ' + fl.nome + ' terminar o Modo Leitura e, na revisão, as duas são estudadas juntas.' })]),
+      el('button', { type: 'button', class: 'link', text: 'Agora não', onclick: function () { Dados.dispensarTI(); App.atualizar(); } }),
+      UI.botao('Ver blocos e adicionar', function () { adicionarTI(fl); }, 'btn-primario')
+    ]));
     var atual = lados[ladoLista];
     if (!atual.length) {
       raiz.appendChild(el('div', { class: 'vazio' }, el('p', { text: ladoLista === 'revisao' ? 'Nenhuma matéria em revisão ainda. Elas aparecem aqui quando terminam o Modo Leitura.' : 'Todas as matérias já estão em revisão.' })));
@@ -233,6 +240,17 @@ var Teoria = (function () {
         UI.aviso('Matérias adicionadas');
       } }
     ]).caixa.classList.add('modal-largo');
+  }
+
+  function adicionarTI(fl) {
+    var g = fl.grupoId && Dados.disciplina(fl.grupoId);
+    UI.modal('Adicionar Tecnologia da Informação', [
+      el('div', { class: 'divisao-guia divisao-ti' }, el('ol', null, Dados.TI_BLOCOS.map(function (b) { return el('li', { text: b.join(' · ') }); }))),
+      el('p', { class: 'modal-desc', text: 'Começa depois de ' + fl.nome + '. Na revisão, as duas ficam no grupo "' + (g ? g.nome : 'Fluência de Dados e TI') + '". Cada aula entra com 60 páginas; ajuste quando tiver os PDFs.' })
+    ], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: 'Adicionar', classe: 'btn-primario', acao: function () { if (Dados.adicionarTI()) { App.atualizar(); UI.aviso('Tecnologia da Informação adicionada'); } } }
+    ]);
   }
 
   // Dependência e grupo da matéria. Devolve { no, salvar(id) }.
