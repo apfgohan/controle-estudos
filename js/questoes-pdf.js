@@ -322,12 +322,15 @@ var QuestoesPdf = (function () {
   }
 
   function texto(cl, t, campo, q) { var n = el('div', { class: 'qp-txt ' + (cl || ''), 'data-c': campo }); n._t = t; pintar(n, q); return n; }
+  // Um espaço entre os parágrafos e os itens (I, II, III): a quebra continua no texto, então as posições dos grifos não mudam.
+  function pedacos(t) { return t.split(/(\n)/).filter(Boolean).map(function (x) { return x === '\n' ? el('span', { class: 'qp-par', text: x }) : document.createTextNode(x); }); }
   function pintar(n, q) {
     var ss = A(q).d[n.getAttribute('data-c')] || [], cs = [0, n._t.length]; n.innerHTML = '';
     ss.forEach(function (g) { cs.push(g.i, g.f); }); cs.sort(function (a, b) { return a - b; });
     for (var k = 1; k < cs.length; k++) if (cs[k] > cs[k - 1]) {
       var a = cs[k - 1], b = cs[k], g = ss.filter(function (y) { return y.i <= a && y.f >= b; })[0];
-      n.appendChild(g ? el('span', { class: 'qp-g', style: { background: CORES[g.g][1] }, text: n._t.slice(a, b) }) : document.createTextNode(n._t.slice(a, b)));
+      var ps = pedacos(n._t.slice(a, b));
+      if (g) n.appendChild(el('span', { class: 'qp-g', style: { background: CORES[g.g][1] } }, ps)); else ps.forEach(function (x) { n.appendChild(x); });
     }
   }
   function ferramentas(q) {
