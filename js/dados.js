@@ -2781,9 +2781,10 @@ var Dados = (function () {
   }
 
   // ---------- Histórico mensal ----------
-  // Cada importação é um mês inteiro ('AAAA-MM'); ficam só os 3 meses mais recentes. As antigas (por período) valem
-  // pelo mês da data inicial.
-  var MESES_HISTORICO = 3;
+  // Cada importação é um mês inteiro ('AAAA-MM'); ficam só os 5 meses mais recentes. As antigas (por período) valem
+  // pelo mês da data inicial. Eram 3 meses: a janela cresce a partir de setembro/2026, sem pedir meses anteriores a ele
+  // (4 meses em janeiro/2027, 5 em fevereiro; em março, entra fevereiro e sai setembro).
+  var MESES_HISTORICO = 5, PRIMEIRO_MES = '2026-09';
   function mesImportacao(i) { return i.mes || String(i.inicio || '').slice(0, 7); }
   function ultimoDiaMes(mes) { var p = mes.split('-'); return mes + '-' + String(new Date(Number(p[0]), Number(p[1]), 0).getDate()).padStart(2, '0'); }
   function somarMeses(mes, n) {
@@ -2793,15 +2794,15 @@ var Dados = (function () {
   function importacaoDoMes(mes) { return db.importacoes.filter(function (i) { return mesImportacao(i) === mes; })[0] || null; }
   // Mês inteiro: do dia 1 ao último dia.
   function importacaoCompleta(i) { var m = mesImportacao(i); return i.inicio === m + '-01' && i.fim >= ultimoDiaMes(m); }
-  // Situação dos meses: o pendente é o mês anterior ao atual (ou um dos 3 meses da janela que falta / está incompleto).
+  // Situação dos meses: o pendente é o mês anterior ao atual (ou outro mês da janela que falta / está incompleto).
   function situacaoHistorico() {
     var atual = UI.hoje().slice(0, 7), janela = [];
-    for (var k = MESES_HISTORICO; k >= 1; k--) janela.push(somarMeses(atual, -k));
+    for (var k = MESES_HISTORICO; k >= 1; k--) if (somarMeses(atual, -k) >= PRIMEIRO_MES) janela.push(somarMeses(atual, -k));
     var pendentes = janela.filter(function (m) { var i = importacaoDoMes(m); return !i || !importacaoCompleta(i); });
     return { janela: janela, pendentes: pendentes, anterior: somarMeses(atual, -1) };
   }
 
-  // Importa (ou substitui) um mês e apaga os meses fora da janela dos 3 mais recentes. Devolve os meses apagados.
+  // Importa (ou substitui) um mês e apaga os meses fora da janela dos 5 mais recentes. Devolve os meses apagados.
   function adicionarImportacao(imp) {
     imp.id = novoId();
     imp.importadoEm = Date.now();
@@ -2809,6 +2810,7 @@ var Dados = (function () {
     db.importacoes.push(imp);
     var maisRecente = db.importacoes.reduce(function (m, i) { var x = mesImportacao(i); return x > m ? x : m; }, '');
     var corte = somarMeses(maisRecente, -(MESES_HISTORICO - 1)), apagados = [];
+    if (corte < PRIMEIRO_MES && maisRecente >= PRIMEIRO_MES) corte = PRIMEIRO_MES;
     db.importacoes.forEach(function (i) { if (mesImportacao(i) < corte) apagados.push(mesImportacao(i)); });
     if (apagados.length) remover('importacoes', function (i) { return mesImportacao(i) < corte; });
     salvar();

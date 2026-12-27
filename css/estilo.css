@@ -927,7 +927,7 @@ a.item-link:hover .chip-link.ativo { background: var(--teal); color: #fff; }
 .tag-meta.feito { color: var(--verde-texto); border-color: var(--verde-borda); }
 .filtro-meses { display: inline-block; padding: 8px 0; color: var(--texto-2); font-weight: 600; }
 /* Histórico mensal */
-.meses-historico { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.meses-historico { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .mes-historico { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--borda); background: var(--superficie-2); font-size: 13px; color: var(--texto-2); }
 .mes-historico strong { color: var(--texto); font-size: 14px; }
 .mes-historico.ok span { color: var(--verde-texto); }
@@ -937,7 +937,7 @@ a.item-link:hover .chip-link.ativo { background: var(--teal); color: #fff; }
 .txt-alerta { color: var(--amarelo-texto); }
 .txt-ok { color: var(--verde-texto); }
 .aviso-mensal { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-.aviso-mensal > span { flex: 1; }
+.aviso-mensal > span:not(.icone) { flex: 1; }
 .inc-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 16px; }
 .inc-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
 .inc-item-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

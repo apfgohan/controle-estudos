@@ -84,7 +84,7 @@ var Estatisticas = (function () {
   function nomeSemParenteses(nome) { return nome.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim() || nome; }
 
   // ---------- Importação (um arquivo por mês) ----------
-  // Meses que podem ser importados: os 3 da janela (do mais antigo ao anterior ao atual); o padrão é o primeiro pendente.
+  // Meses que podem ser importados: os da janela (do mais antigo ao anterior ao atual); o padrão é o primeiro pendente.
   function mesesImportaveis() { return Dados.situacaoHistorico().janela; }
   function mesPadrao() {
     var s = Dados.situacaoHistorico();
@@ -133,7 +133,7 @@ var Estatisticas = (function () {
     periodo = { mes: '' };
     App.atualizar();
     UI.aviso('Histórico de ' + nomeMes(mes) + ' importado: ' + UI.fmtNum(total) + ' questões' +
-      (feita.apagados.length ? ' · saiu ' + feita.apagados.map(nomeMesCurto).join(', ') + ' (ficam só os 3 meses mais recentes)' : ''));
+      (feita.apagados.length ? ' · saiu ' + feita.apagados.map(nomeMesCurto).join(', ') + ' (ficam só os ' + Dados.MESES_HISTORICO + ' meses mais recentes)' : ''));
   }
 
   // ---------- Agregação ----------
@@ -203,7 +203,7 @@ var Estatisticas = (function () {
   }
 
   // ---------- Telas ----------
-  // Situação dos 3 meses da janela: importado, incompleto ou faltando.
+  // Situação dos meses da janela: importado, incompleto ou faltando.
   function mesesSituacao() {
     return el('div', { class: 'meses-historico' }, mesesImportaveis().map(function (m) {
       var i = Dados.importacaoDoMes(m), completo = i && Dados.importacaoCompleta(i);
@@ -230,7 +230,7 @@ var Estatisticas = (function () {
     return el('section', { class: 'painel painel-importar' }, [
       el('div', { class: 'grafico-topo' }, [
         el('h2', { class: 'secao-titulo', text: 'Importar histórico do TecConcursos' }),
-        el('span', { class: 'data-fraca', text: 'Um arquivo por mês · ficam os 3 meses mais recentes' })
+        el('span', { class: 'data-fraca', text: 'Um arquivo por mês · ficam os ' + Dados.MESES_HISTORICO + ' meses mais recentes' })
       ]),
       mesesSituacao(),
       el('div', { class: 'passos-importar' }, [
@@ -239,7 +239,7 @@ var Estatisticas = (function () {
           el('div', { class: 'passo-corpo' }, [
             el('div', { class: 'passo-titulo', text: 'Mês do histórico' }),
             mes,
-            el('div', { class: 'campo-ajuda', text: 'No TEC, filtre o desempenho do dia 1 ao último dia do mês. Ao importar um mês novo, o mais antigo sai.' })
+            el('div', { class: 'campo-ajuda', text: 'No TEC, filtre o desempenho do dia 1 ao último dia do mês. O mês mais antigo só sai quando houver mais de ' + Dados.MESES_HISTORICO + ' meses.' })
           ])
         ]),
         el('div', { class: 'passo' }, [
@@ -311,7 +311,7 @@ var Estatisticas = (function () {
     ]);
   }
 
-  // Os números somam sempre os 3 meses importados; o filtro é só por disciplina.
+  // Os números somam sempre os meses importados; o filtro é só por disciplina.
   function filtrosTela() {
     var selDisc = el('select', { onchange: function () { filtros.disciplina = selDisc.value; App.atualizar(); } }, [
       el('option', { value: '', text: 'Todas as disciplinas' })
@@ -570,10 +570,10 @@ var Estatisticas = (function () {
     var anterior = s.pendentes.indexOf(s.anterior) >= 0;
     var texto = anterior
       ? 'Importe o histórico do TEC de ' + nomeMes(s.anterior) + '.'
-      : 'Falta o histórico de ' + s.pendentes.map(nomeMes).join(', ') + ' para completar os 3 meses.';
+      : 'Falta o histórico de ' + s.pendentes.map(nomeMes).join(', ') + ' para completar os ' + s.janela.length + ' meses.';
     return el('div', { class: 'aviso-suave aviso-icone aviso-mensal' }, [
       UI.icone('alerta'),
-      el('span', null, [el('strong', { text: texto }), ' Os pontos fracos usam os 3 últimos meses.']),
+      el('span', null, [el('strong', { text: texto }), ' Os pontos fracos usam os ' + s.janela.length + ' últimos meses.']),
       comBotao ? el('a', { class: 'link', href: '#/estatisticas', text: 'Importar' }) : null
     ]);
   }
@@ -581,7 +581,7 @@ var Estatisticas = (function () {
   function render(raiz) {
     raiz.appendChild(el('div', { class: 'pagina-topo' }, el('div', null, [
       el('h1', { class: 'pagina-titulo', text: 'Estatísticas' }),
-      el('div', { class: 'pagina-subtitulo', text: 'Pontos fracos a partir do histórico do TecConcursos (3 últimos meses). Estes dados não entram nas horas, no XP nem no Controle de Questões; no Dashboard, aparecem só no Mapa de dificuldades (fonte TEC).' })
+      el('div', { class: 'pagina-subtitulo', text: 'Pontos fracos a partir do histórico do TecConcursos (' + Dados.situacaoHistorico().janela.length + ' últimos meses). Estes dados não entram nas horas, no XP nem no Controle de Questões; no Dashboard, aparecem só no Mapa de dificuldades (fonte TEC).' })
     ])));
     var av = avisoMensal(false);
     if (av) raiz.appendChild(av);
@@ -617,7 +617,7 @@ var Estatisticas = (function () {
 
   function ehFraco(t) { var c = classificar(t); return c === 'muito' || c === 'importante'; }
 
-  // Pontos fracos de uma disciplina (3 meses importados), do mais prioritário para o menos:
+  // Pontos fracos de uma disciplina (meses importados), do mais prioritário para o menos:
   //  - só o nível mais específico com amostra: assunto com 8+ questões em que nenhum subassunto tem 8+;
   //  - erro ajustado = (erros + 10 × erro médio da matéria) ÷ (questões + 10); entra com 20% ou mais;
   //  - prioridade = erro ajustado × √(incidência ÷ mediana da matéria); sem incidência, só o erro ajustado;
