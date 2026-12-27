@@ -165,9 +165,9 @@ var Previsao = (function () {
   function etapasVazias() { return { teoria: 0, bateria: 0, favoritas: 0, erros: 0, pdf: 0, anotacoes: 0 }; }
   function somaEtapas(e) { return e.teoria + e.bateria + e.favoritas + e.erros + (e.pdf || 0) + (e.anotacoes || 0); }
 
-  // Etapas do Modo Leitura concluídas desde a data "de", pela data em que cada uma ficou pronta.
-  function etapasConcluidasDesde(de) {
-    var contagem = etapasVazias(), acum = {};
+  // Devolve a função que diz em que data uma etapa concluída do Modo Leitura ficou pronta (null = não dá para saber).
+  function datasDasEtapas() {
+    var acum = {};
     Dados.db.sessoes.slice().sort(function (a, b) {
       return a.data === b.data ? (a.criadoEm || 0) - (b.criadoEm || 0) : (a.data < b.data ? -1 : 1);
     }).forEach(function (s) {
@@ -184,22 +184,25 @@ var Previsao = (function () {
       for (var i = 0; i < lista.length; i++) if (lista[i].total >= quantidade) return lista[i].data;
       return null;
     }
+    return function (it) {
+      if (it.tipo === 'teoria') return (it.aulas || []).reduce(function (m, a) { return a.dataConclusao && (!m || a.dataConclusao > m) ? a.dataConclusao : m; }, null);
+      if (it.tipo === 'bateria') return it.caderno && it.bateria ? dataAlcancou(it.caderno.id, it.bateria.ate) : null;
+      if (it.tipo === 'erros') return it.caderno ? dataAlcancou(it.caderno.id, it.qtd) : null;
+      if (it.tipo === 'pdf' || it.tipo === 'anotacoes') return it.ultimo;
+      return it.rodada && !it.rodada.vazia ? it.rodada.ultimo : null; // rodada marcada como "sem questões" não foi estudo
+    };
+  }
+
+  // Etapas do Modo Leitura concluídas desde a data "de", pela data em que cada uma ficou pronta.
+  function etapasConcluidasDesde(de) {
+    var contagem = etapasVazias(), dataDe = datasDasEtapas();
     Dados.disciplinas().forEach(function (d) {
       Dados.topicosHistoricos(d.id).concat(Dados.aulasHistoricas(d.id)).forEach(function (t) {
         if (t.concluido && t.dataConclusao && t.dataConclusao >= de) contagem.teoria++;
       });
       Dados.planoTeoria(d.id).itens.forEach(function (it) {
         if (!it.concluido || it.tipo === 'teoria') return;
-        var data = null;
-        if (it.tipo === 'bateria') {
-          data = it.caderno && it.bateria ? dataAlcancou(it.caderno.id, it.bateria.ate) : null;
-        } else if (it.tipo === 'erros') {
-          data = it.caderno ? dataAlcancou(it.caderno.id, it.qtd) : null;
-        } else if (it.tipo === 'pdf' || it.tipo === 'anotacoes') {
-          data = it.ultimo;
-        } else if (it.rodada && !it.rodada.vazia) {
-          data = it.rodada.ultimo; // rodada marcada como "sem questões" não foi estudo
-        }
+        var data = dataDe(it);
         if (data && data >= de) contagem[it.tipo]++;
       });
     });
@@ -235,7 +238,7 @@ var Previsao = (function () {
   //  - matérias do mesmo grupo que terminaram dividem uma vaga só de Revisão.
   // Sem ciclo montado, não há tempo em Revisão: as horas são divididas entre as matérias que faltam.
   function simular(materias, horasPosicao) {
-    var resto = {}, fim = {};
+    var resto = {}, fim = {}, visitas = []; // visitas: { id, em: horas até começar, usado: horas de estudo da matéria }
     materias.forEach(function (x) { resto[x.d.id] = x.horas; });
     var c = Dados.db.ciclo, semCiclo = !c.itens.length;
     var posicoes = c.itens.map(function (it) { return it.disciplinaId; }).filter(function (id) { return resto[id] !== undefined; });
@@ -249,7 +252,7 @@ var Previsao = (function () {
       return null;
     }
     if (semCiclo) for (var livre = proximaLivre(); livre; livre = proximaLivre()) posicoes.push(livre);
-    if (!posicoes.length && !fila.length) return { horas: 0, fim: fim };
+    if (!posicoes.length && !fila.length) return { horas: 0, fim: fim, visitas: visitas };
     var i = semCiclo || !posicoes.length ? 0 : Math.max(0, c.posicaoAtual) % posicoes.length, tempo = 0;
 
     // Refaz a lista mantendo só a 1ª vaga da matéria; as demais passam para a nova (se houver) ou somem.
@@ -299,6 +302,7 @@ var Previsao = (function () {
       var id = posicoes[i];
       if (resto[id] > 0) {
         var usado = Math.min(horasPosicao, resto[id]);
+        visitas.push({ id: id, em: tempo, usado: usado });
         tempo += usado;
         resto[id] -= usado;
         if (resto[id] <= 1e-9) {
@@ -323,7 +327,7 @@ var Previsao = (function () {
       }
       i = (i + 1) % posicoes.length;
     }
-    return { horas: tempo, fim: fim };
+    return { horas: tempo, fim: fim, visitas: visitas };
   }
 
   function dataEm(horas, horasSemana) {
@@ -369,6 +373,7 @@ var Previsao = (function () {
     if (!ri.horasSemana) r.semRitmo = true;
     if (!ri.horasSemana && !r.metaHoras) return r;
     var sim = simular(materias, ri.horasPosicao || HORAS_TOPICO_PADRAO);
+    r.visitas = sim.visitas;
     if (r.metaHoras) r.dataMeta = dataEm(sim.horas, r.metaHoras);
     materias.forEach(function (x) {
       if (sim.fim[x.d.id] === undefined) return;
@@ -379,9 +384,48 @@ var Previsao = (function () {
     return r;
   }
 
+  // Mapa das metas (Dashboard): todas as metas do Modo Leitura, com a data em que foram feitas ou a prevista. As que
+  // faltam seguem a ordem do ciclo simulado; as horas de cada matéria são divididas por igual entre as metas dela.
+  // Matéria em Revisão: as metas que ficaram para trás não contam (não serão feitas).
+  function mapa() {
+    var r = calcular(), hs = r.horasSemana || r.metaHoras, dataDe = datasDasEtapas(), todas = [], porMateria = {};
+    (r.visitas || []).forEach(function (v) { (porMateria[v.id] = porMateria[v.id] || []).push(v); });
+    var c = Dados.db.ciclo, vez = c.itens.length ? (c.itens[c.posicaoAtual % c.itens.length] || {}).disciplinaId : null;
+    var materias = r.materias.filter(function (x) { return !x.d.ehGrupo; }).map(function (x) {
+      var vs = porMateria[x.d.id] || [], ant = null;
+      var itens = Dados.planoTeoria(x.d.id).itens.filter(function (it) { return it.concluido || x.modo !== 'revisao'; });
+      var faltam = itens.filter(function (it) { return !it.concluido; }).length, porMeta = x.horas / (faltam || 1), k = 0;
+      // Horas do ciclo até a matéria acumular "h" horas de estudo.
+      function quando(h) {
+        for (var i = 0, soma = 0; i < vs.length; i++) { if (h <= soma + vs[i].usado + 1e-6) return vs[i].em + Math.max(0, h - soma); soma += vs[i].usado; }
+        return null;
+      }
+      var metas = itens.map(function (it, i) {
+        var m = { d: x.d, it: it, ok: !!it.concluido, em: null, ordem: i, inicio: Infinity, agora: false };
+        if (m.ok) { m.em = dataDe(it) || ant; ant = m.em; return m; }
+        m.agora = !k && x.d.id === vez;
+        var ini = quando(k * porMeta + 1e-4), fim = quando((k + 1) * porMeta);
+        k++;
+        if (ini != null) m.inicio = ini;
+        if (fim != null && hs) m.em = dataEm(fim, hs);
+        return m;
+      });
+      todas = todas.concat(metas);
+      return { d: x.d, metas: metas, data: x.data, dataMeta: x.dataMeta };
+    }).filter(function (x) { return x.metas.length; });
+    todas.forEach(function (m, i) { m.n = i; });
+    todas.sort(function (a, b) {
+      if (a.ok !== b.ok) return a.ok ? -1 : 1;
+      if (a.ok) return (a.em || '') < (b.em || '') ? -1 : (a.em || '') > (b.em || '') ? 1 : a.n - b.n;
+      if (a.agora !== b.agora) return a.agora ? -1 : 1;
+      return a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.n - b.n;
+    });
+    return { metas: todas, materias: materias, previsao: r };
+  }
+
   function fmtMes(iso) {
     return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(' de ', '/');
   }
 
-  return { calcular: calcular, fmtMes: fmtMes, JANELA_DIAS: JANELA_DIAS, JANELA_RITMO: JANELA_RITMO };
+  return { calcular: calcular, mapa: mapa, fmtMes: fmtMes, JANELA_DIAS: JANELA_DIAS, JANELA_RITMO: JANELA_RITMO };
 })();

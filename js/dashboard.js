@@ -2719,6 +2719,8 @@ var Dashboard = (function () {
     ]));
     raiz.appendChild(el('div', { class: 'dash-topo' }, [resumoDashboard(iv, disc, f), caixaMetaPeriodo(iv, f)]));
     raiz.appendChild(graficoRitmo(iv, disc));
+    var mapa = MapaMetas.painel(); // o edital inteiro: não segue o período nem a matéria do relatório
+    if (mapa) raiz.appendChild(mapa);
     raiz.appendChild(el('div', { class: 'grade-dois' }, [graficoQuestoes(iv, disc), horasPorMateria(iv, disc)]));
     raiz.appendChild(el('div', { class: 'grade-dois' }, [progressoEdital(disc), acertoPorMateria(iv, disc)]));
     raiz.appendChild(painelLeitura(iv, disc, f));
