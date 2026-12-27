@@ -1096,6 +1096,7 @@ var Dados = (function () {
     var p = String(chave || '').split('|'), bs = (p[1] || '').split(',').map(bloco).filter(Boolean);
     if (!bs.length) return 'Questões do PDF';
     if (p[0] === 'aula') { var xa = aula(p[2]); return 'Questões ' + (xa ? ordemPdf(xa.aula, xa.bloco) : 'do PDF do ' + bs[0].nome); }
+    if (p[0] === 'revisao') return 'Revisão do ' + bs[0].nome;
     if (p[0] === 'bateria') return 'Bateria ' + (bs.length === 1 ? 'do ' + bs[0].nome : 'dos ' + nomePar({ blocos: bs }));
     var nome = bs.length === 1 ? 'do ' + bs[0].nome : 'dos ' + nomePar({ blocos: bs });
     if (p[0] === 'todas') return 'Todas as questões ' + nome;
@@ -1166,9 +1167,18 @@ var Dados = (function () {
       if (jaErrouPdf(a.id, q)) erradas.push(a.id + '|' + q.id); else if (!q.x) (tentativasPdf(a.id, q).length ? outras : ineditas).push(a.id + '|' + q.id); }); }); });
     return { erradas: erradas, novas: ineditas, outras: outras, qtd: Math.max(erradas.length, Math.min(QUESTOES_BATERIA_PDF, erradas.length + ineditas.length + outras.length)) };
   }
+  // Revisão de um bloco, 3 blocos depois dele: 15 questões quaisquer dos PDFs do bloco (menos as anuladas).
+  var QUESTOES_REVISAO_PDF = 15, BLOCOS_ATE_REVISAO = 3;
+  function candidatasRevisao(blocoId) {
+    var r = []; aulasDe(blocoId).forEach(function (a) { questoesDaAula(a).forEach(function (q) { if (!q.x) r.push(a.id + '|' + q.id); }); }); return r;
+  }
   function embaralhar(l) { for (var i = l.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = l[i]; l[i] = l[j]; l[j] = t; } return l; }
   function sortearBateria(chave) {
     if (db.bateriasPdf[chave]) return;
+    if (chave.split('|')[0] === 'revisao') {
+      db.bateriasPdf[chave] = { em: Date.now(), ids: embaralhar(candidatasRevisao(chave.split('|')[1])).slice(0, QUESTOES_REVISAO_PDF) };
+      salvar(); return;
+    }
     var c = candidatasBateria(chave.split('|')[1].split(','));
     db.bateriasPdf[chave] = { em: Date.now(), erradas: c.erradas.length, ids: embaralhar(c.erradas.concat(embaralhar(c.novas).concat(embaralhar(c.outras)).slice(0, Math.max(0, c.qtd - c.erradas.length)))) };
     salvar();
@@ -1239,11 +1249,19 @@ var Dados = (function () {
         if (!er.concluido && ((antes && lanc[antes].fechou) || semErros)) { er.concluido = true; er.semErros = semErros; if (antes) er.ultimo = lanc[antes].ultimo; }
         itens.push(er);
       }
+      bateria(i, n);
+      // Depois das metas do bloco (e da bateria, quando há): a revisão do bloco de 3 atrás. No último bloco não há.
+      var rev = blocos[i - BLOCOS_ATE_REVISAO];
+      if (!rev || n === N || !temQ[rev.id]) return;
+      var chaveR = 'revisao|' + rev.id, sort = questoesDaEtapaPdf(chaveR), tem = candidatasRevisao(rev.id).length;
+      itens.push(etapa('revisao', n, [rev], chaveR, { prog: tem > 0, qtd: sort ? sort.length : Math.min(QUESTOES_REVISAO_PDF, tem) || QUESTOES_REVISAO_PDF }));
+    });
+    function bateria(i, n) {
       if (n % 3 && n !== N) return;
       var grupo = blocos.slice(i - i % 3, n); if (!grupo.some(function (x) { return temQ[x.id]; })) return;
       var ids = grupo.map(function (x) { return x.id; }), chaveB = 'bateria|' + ids.join(','), sorteadas = questoesDaEtapaPdf(chaveB), c = candidatasBateria(ids);
       itens.push(etapa('bateria', n, grupo, chaveB, { prog: c.qtd > 0, qtd: sorteadas ? sorteadas.length : c.qtd || QUESTOES_BATERIA_PDF, jaErradas: sorteadas ? db.bateriasPdf[chaveB].erradas || 0 : c.erradas.length, sorteada: !!sorteadas }));
-    });
+    }
     var pendentes = itens.filter(function (it) { return !it.concluido; });
     return { blocos: N, numBaterias: 0, questoesPdf: true, totalPassos: N, gruposErros: { normais: [], final: null },
       itens: itens, pendentes: pendentes, progresso: progresso, concluido: N > 0 && !pendentes.length };

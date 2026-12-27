@@ -601,6 +601,17 @@ var Leitor = (function () {
     desenharTraco(g, it);
     return g;
   }
+  // Mesa digitalizadora: a caneta parada ou o botão lateral dela chegam como clique direito. Com uma ferramenta ligada, ou
+  // com a caneta sobre o PDF, as questões ou o resumo, o menu do navegador não abre (com o mouse e sem ferramenta, abre).
+  var ultimaPena = -1e9;
+  ['pointerdown', 'pointermove', 'pointerup'].forEach(function (n) { document.addEventListener(n, function (e) { if (e.pointerType === 'pen') ultimaPena = Date.now(); }, { capture: true, passive: true }); });
+  document.addEventListener('contextmenu', function (e) {
+    var t = e.target; if (!t || !t.closest) return;
+    var ferramenta = t.closest('.modo-caneta, .leitor-area.modo-borracha, .leitor-area.modo-grifo, .leitor-area.modo-nota, .qp-modo-caneta .qp-folha, .qp-modo-borracha .qp-folha, .qp-modo-grifo .qp-folha');
+    var pena = (e.pointerType === 'pen' || Date.now() - ultimaPena < 1500) && t.closest('.leitor-area, .qp-folha, .resumo-doc');
+    if (ferramenta || pena) e.preventDefault();
+  }, true);
+
   function criarTinta(p, vp1) {
     var svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('class', 'pdf-tinta');
@@ -640,9 +651,10 @@ var Leitor = (function () {
     var grifo = null;
     svg.addEventListener('pointerdown', function (e) {
       caixa = svg.getBoundingClientRect();
-      if (v.marcaTexto && e.button <= 0) { e.preventDefault(); fecharFlutuantes(); prender(e); grifo = iniciarGrifo(p, e); return; }
-      if (v.borracha && e.button <= 0) { e.preventDefault(); prender(e); apagando = true; apagarPerto(ponto(e)); return; }
-      if (!v.caneta || e.button > 0) return;
+      var toque = e.button <= 0 || (e.button === 2 && e.pointerType === 'pen'); // o botão lateral da caneta não interrompe o uso
+      if (v.marcaTexto && toque) { e.preventDefault(); fecharFlutuantes(); prender(e); grifo = iniciarGrifo(p, e); return; }
+      if (v.borracha && toque) { e.preventDefault(); prender(e); apagando = true; apagarPerto(ponto(e)); return; }
+      if (!v.caneta || !toque) return;
       e.preventDefault(); prender(e);
       ultimaPressao = e.pressure > 0.02 ? e.pressure : 0.5;
       atual = { id: Dados.novoId(), tipo: 'tinta', pagina: p.n, cor: v.corCaneta, larg: grossura(v.grossuraCaneta), pontos: [novoPonto(e)], criadoEm: Date.now() };

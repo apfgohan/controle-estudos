@@ -431,6 +431,7 @@ var Dashboard = (function () {
 
   function textoEtapa(it) {
     if (it.tipo === 'teoria') return it.numPdf ? 'Estudar a teoria do PDF ' + it.numPdf + ' do ' + it.bloco.nome : 'Estudar Teoria do ' + it.bloco.nome;
+    if (it.tipo === 'pdf' && it.parte === 'revisao') return 'Revisar ' + it.qtd + ' questões do ' + it.bloco.nome;
     if (it.tipo === 'pdf' && it.parte === 'bateria') return 'Resolver a bateria de ' + it.qtd + ' questões ' + Dados.tituloPdf(it.chave).replace(/^Bateria /, '');
     if (it.tipo === 'favoritas') {
       var alvo = it.grupo === 'duvidas' ? 'em que fiquei em dúvida' : 'que errei 2x ou mais';
@@ -483,6 +484,7 @@ var Dashboard = (function () {
         // Respondidas no programa: o botão abre as questões, com o cronômetro da meta.
         var sp = Dados.situacaoPdf(atual.chave);
         if (atual.parte === 'aula') info = [el('strong', { text: Dados.nomeAula(atual.aula) }), ' · ' + atual.qtd + ' questões' + (atual.totalPdf > atual.qtd ? ' (sorteadas das ' + atual.totalPdf + ' do PDF)' : atual.ineditas ? ' (' + atual.ineditas + ' inéditas)' : '')];
+        else if (atual.parte === 'revisao') info = 'Questões aleatórias dos PDFs do ' + atual.bloco.nome + ', visto 3 blocos atrás';
         else if (atual.parte === 'bateria') info = ['Sorteadas dos PDFs ' + (atual.blocos.length === 1 ? 'do bloco' : 'destes blocos'), atual.jaErradas ? [', com ' + (atual.jaErradas === 1 ? 'a ' : 'as '), el('strong', { text: atual.jaErradas + (atual.jaErradas === 1 ? ' que você já errou' : ' que você já errou') })] : null];
         if (sp.lancarCertas + sp.lancarErradas) info = [].concat(info, ' · ' + (sp.lancarCertas + sp.lancarErradas) + ' respondidas, a lançar');
         aulasPdf = [];
@@ -609,7 +611,7 @@ var Dashboard = (function () {
   }
   function rotuloEtapa(it) {
     return it.tipo === 'teoria' ? 'Teoria' : it.tipo === 'favoritas' ? 'Favoritadas' : it.tipo === 'erros' ? 'Bateria de erros' : it.tipo === 'anotacoes' ? 'Anotações'
-      : it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'Erradas do PDF' : it.parte === 'bateria' ? 'Bateria sortida' : 'Questões do PDF') : 'Bateria de questões';
+      : it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'Erradas do PDF' : it.parte === 'bateria' ? 'Bateria sortida' : it.parte === 'revisao' ? 'Revisão' : 'Questões do PDF') : 'Bateria de questões';
   }
 
   // Quadro dos 10 min de Anki antes das questões, com a revisão no próprio programa (aba Anki): os cards dos blocos
@@ -944,8 +946,8 @@ var Dashboard = (function () {
       nome = 'Anotações';
       sub = it.caderno ? (it.feitas && !it.concluido ? it.feitas + ' feitas' : 'Favoritadas') : 'Cadastrar caderno';
     } else if (it.tipo === 'pdf') {
-      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : it.parte === 'todas' ? 'Todas' : it.parte === 'aula' ? 'Questões' + (it.numPdf ? ' PDF ' + it.numPdf : '') : it.parte === 'bateria' ? 'Bateria' : 'Erradas';
-      sub = it.parte === 'erradas' ? (it.semErros ? 'Sem erros · ' : '') + (it.blocos.length === 1 ? it.blocos[0].nome : Dados.nomePar({ blocos: it.blocos })) : it.parte === 'bateria' ? it.qtd + ' · ' + Dados.nomePar({ blocos: it.blocos }) : it.parte === 'aula' && it.qtd ? (it.feitas && !it.concluido ? it.feitas + '/' : '') + it.qtd + ' questões' : it.bloco.nome;
+      nome = it.parte === 'impares' ? 'Ímpares' : it.parte === 'pares' ? 'Pares' : it.parte === 'todas' ? 'Todas' : it.parte === 'aula' ? 'Questões' + (it.numPdf ? ' PDF ' + it.numPdf : '') : it.parte === 'bateria' ? 'Bateria' : it.parte === 'revisao' ? 'Revisão' : 'Erradas';
+      sub = it.parte === 'erradas' ? (it.semErros ? 'Sem erros · ' : '') + (it.blocos.length === 1 ? it.blocos[0].nome : Dados.nomePar({ blocos: it.blocos })) : it.parte === 'revisao' ? it.qtd + ' · ' + it.bloco.nome : it.parte === 'bateria' ? it.qtd + ' · ' + Dados.nomePar({ blocos: it.blocos }) : it.parte === 'aula' && it.qtd ? (it.feitas && !it.concluido ? it.feitas + '/' : '') + it.qtd + ' questões' : it.bloco.nome;
     } else if (it.tipo === 'erros') {
       nome = 'Erros';
       sub = (it.feitas && !it.concluido ? it.feitas + '/' + it.qtd + ' · ' : '') + Dados.nomePar(it.par);

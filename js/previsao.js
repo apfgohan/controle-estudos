@@ -107,7 +107,7 @@ var Previsao = (function () {
         questoes = rodada; // sem total conhecido: como uma rodada de favoritadas
       } else if (it.tipo === 'pdf') {
         // Questões do PDF: sem total conhecido; ímpares/pares estimadas como meia bateria, erradas pelo que foi errado.
-        questoes = it.prog || it.parte === 'erradas' || it.parte === 'bateria' ? Math.max(0, it.qtd - it.feitas) : it.parte === 'aula' ? bateriaMedia : it.parte === 'todas' ? bateriaMedia : bateriaMedia / 2;
+        questoes = it.prog || it.parte === 'erradas' || it.parte === 'bateria' || it.parte === 'revisao' ? Math.max(0, it.qtd - it.feitas) : it.parte === 'aula' ? bateriaMedia : it.parte === 'todas' ? bateriaMedia : bateriaMedia / 2;
       } else if (it.tipo === 'favoritas') {
         questoes = it.qtd ? it.qtd - it.feitas : rodada;
       } else if (it.qtd) {

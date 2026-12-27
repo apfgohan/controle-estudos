@@ -247,7 +247,7 @@ var QuestoesPdf = (function () {
     fechar();
     var x = achar(chave), caixa = el('div', { class: 'qp' }); raiz.appendChild(caixa);
     if (!x) { vazio(caixa, 'Esta etapa não existe mais.', 'Os blocos ou as aulas da matéria mudaram.', []); return; }
-    if (x.it.parte === 'bateria') Dados.sortearBateria(chave);
+    if (x.it.parte === 'bateria' || x.it.parte === 'revisao') Dados.sortearBateria(chave);
     var lista = Dados.questoesDaEtapaPdf(chave) || [];
     var eu = s = { chave: chave, etapa: Dados.etapaDaChave(chave), raiz: caixa, qs: null, i: 0, anot: {}, mem: {}, desde: Date.now() };
     if (!lista.length) { vazio(caixa, x.it.parte === 'erradas' ? 'Nenhuma questão errada neste bloco.' : 'As questões deste PDF ainda não foram reconhecidas.', '', []); s = null; return; }
@@ -310,6 +310,7 @@ var QuestoesPdf = (function () {
     var it = x.it, st = Dados.situacaoPdf(it.chave), aula = it.aula, sub;
     if (it.extra) sub = Dados.nomeAula(aula) + ' · fora da sequência (estudo extra)';
     else if (it.concluido) sub = 'Etapa concluída' + (it.feitas ? ' · ' + it.acertos + ' de ' + it.feitas + ' certas (' + Math.round(it.acertos / it.feitas * 100) + '%)' : '');
+    else if (it.parte === 'revisao') sub = s.qs.length + ' questões aleatórias do bloco';
     else if (it.parte === 'bateria') sub = s.qs.length + ' questões sorteadas' + (it.jaErradas ? ', com as ' + it.jaErradas + ' que você já errou' : '');
     else if (it.parte === 'erradas') sub = s.qs.length + (s.qs.length === 1 ? ' questão para refazer' : ' questões para refazer');
     else sub = Dados.nomeAula(aula) + (it.totalPdf > it.qtd ? ' · ' + it.qtd + ' sorteadas das ' + it.totalPdf + ' do PDF' : it.ineditas ? ' · ' + (it.qtd - it.ineditas) + ' do capítulo e ' + it.ineditas + ' inéditas' : '');
@@ -447,7 +448,7 @@ var QuestoesPdf = (function () {
     svg.addEventListener('pointerdown', function (ev) {
       var trase = ev.pointerType === 'pen' && (ev.button === 5 || ev.buttons & 32); // borracha na ponta de trás da caneta
       if (ev.pointerType === 'pen') usoCaneta = ev.timeStamp; else if (ev.pointerType === 'touch' && ev.timeStamp - usoCaneta < 1000) return; // palma da mão
-      if (ev.button > 0 && !trase) return; ev.preventDefault(); ativo = ev.pointerId; pendente = null; try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
+      if (ev.button > 0 && !trase && !(ev.button === 2 && ev.pointerType === 'pen')) return; // o botão lateral da caneta não interrompe o traço ev.preventDefault(); ativo = ev.pointerId; pendente = null; try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
       if (modo === 'borracha' || trase) { apaga = true; apagar(ev); return; }
       var real = ev.pointerType !== 'mouse' && ev.pressure !== 0.5; at = { c: tinta, l: GROSSURAS[grossa][1], real: real, s: ev.pointerType === 'mouse' ? 0.5 : 0.2, w: larg, p: [pt(ev, real)] }; no = risco(at);
     });
