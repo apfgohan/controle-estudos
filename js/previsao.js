@@ -390,6 +390,7 @@ var Previsao = (function () {
   function mapa() {
     var r = calcular(), hs = r.horasSemana || r.metaHoras, dataDe = datasDasEtapas(), todas = [], porMateria = {};
     (r.visitas || []).forEach(function (v) { (porMateria[v.id] = porMateria[v.id] || []).push(v); });
+    var hoje = UI.hoje(), de7 = UI.somarDias(hoje, -6), de14 = UI.somarDias(hoje, -13); // últimos 7 dias, contando hoje, e os 7 antes deles
     var c = Dados.db.ciclo, vez = c.itens.length ? (c.itens[c.posicaoAtual % c.itens.length] || {}).disciplinaId : null;
     var materias = r.materias.filter(function (x) { return !x.d.ehGrupo; }).map(function (x) {
       var vs = porMateria[x.d.id] || [], ant = null;
@@ -401,8 +402,14 @@ var Previsao = (function () {
         return null;
       }
       var metas = itens.map(function (it, i) {
-        var m = { d: x.d, it: it, ok: !!it.concluido, em: null, ordem: i, inicio: Infinity, agora: false };
-        if (m.ok) { m.em = dataDe(it) || ant; ant = m.em; return m; }
+        var m = { d: x.d, it: it, ok: !!it.concluido, em: null, ordem: i, inicio: Infinity, agora: false, recente: false, anterior: false };
+        if (m.ok) {
+          var feita = dataDe(it); // sem data própria, usa a da meta anterior só para a ordem
+          m.recente = !!feita && feita >= de7 && feita <= hoje;
+          m.anterior = !!feita && feita >= de14 && feita < de7;
+          m.em = feita || ant; ant = m.em;
+          return m;
+        }
         m.agora = !k && x.d.id === vez;
         var ini = quando(k * porMeta + 1e-4), fim = quando((k + 1) * porMeta);
         k++;
