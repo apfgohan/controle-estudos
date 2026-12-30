@@ -78,7 +78,7 @@ var Previsao = (function () {
     var partes = bateriasDaMateria(d.id);
     var bateriaMedia = partes.length ? media(partes) : gerais.bateria;
     var rodada = mediaRodadas(d.id);
-    var horas = 0, etapas = etapasVazias();
+    var horas = 0, totalQ = 0, etapas = etapasVazias(), novasDoBloco = {}; // novasDoBloco: questões do PDF ainda não feitas, por bloco
     var ppm = Dados.paginasPorMeta(), horasMeta = ppm ? horasPorMetaTeoria(d.id, horasTopico) : 0;
 
     plano.pendentes.forEach(function (it) {
@@ -106,8 +106,11 @@ var Previsao = (function () {
       } else if (it.tipo === 'anotacoes') {
         questoes = rodada; // sem total conhecido: como uma rodada de favoritadas
       } else if (it.tipo === 'pdf') {
-        // Questões do PDF: sem total conhecido; ímpares/pares estimadas como meia bateria, erradas pelo que foi errado.
-        questoes = it.prog || it.parte === 'erradas' || it.parte === 'bateria' || it.parte === 'revisao' ? Math.max(0, it.qtd - it.feitas) : it.parte === 'aula' ? bateriaMedia : it.parte === 'todas' ? bateriaMedia : bateriaMedia / 2;
+        // Questões do PDF: sem total conhecido, o máximo da meta (20); ímpares/pares, meia bateria. Erradas: as que já errou e
+        // a parte que deve errar nas questões do bloco que ainda faltam.
+        questoes = it.prog || it.parte === 'erradas' || it.parte === 'bateria' || it.parte === 'revisao' ? Math.max(0, it.qtd - it.feitas) : it.parte === 'aula' ? Dados.QUESTOES_META_PDF : it.parte === 'todas' ? bateriaMedia : bateriaMedia / 2;
+        if (it.parte === 'erradas') questoes += (novasDoBloco[it.bloco.id] || 0) * taxaErro;
+        else if (it.parte !== 'bateria' && it.parte !== 'revisao') novasDoBloco[it.bloco.id] = (novasDoBloco[it.bloco.id] || 0) + questoes;
       } else if (it.tipo === 'favoritas') {
         questoes = it.qtd ? it.qtd - it.feitas : rodada;
       } else if (it.qtd) {
@@ -115,7 +118,7 @@ var Previsao = (function () {
       } else {
         questoes = it.par.blocos.reduce(function (s, b) { return s + questoesDoBloco(b, bateriaMedia, plano.numBaterias); }, 0) * taxaErro;
       }
-      horas += Math.max(0, questoes) / questoesHora;
+      horas += Math.max(0, questoes) / questoesHora; totalQ += Math.max(0, questoes);
     });
     // O que já foi concluído: aulas de teoria (bloco sem aulas: a herança dos tópicos antigos) e etapas de questões.
     var feitas = etapasVazias();
@@ -124,7 +127,16 @@ var Previsao = (function () {
       feitas.teoria += as.length ? as.filter(function (a) { return a.concluido; }).length : b.herancaTeoria ? b.herancaTeoria.feitos : 0;
     });
     plano.itens.forEach(function (it) { if (it.concluido && it.tipo !== 'teoria') feitas[it.tipo]++; });
-    return { horas: horas, modo: m.modo, etapas: etapas, feitas: feitas };
+    return { horas: horas, questoes: Math.round(totalQ), modo: m.modo, etapas: etapas, feitas: feitas };
+  }
+
+  // Troca da origem das questões (Teoria): o que falta em cada matéria com os cadernos do TEC e com as questões do PDF.
+  function compararQuestoes(ids) {
+    var gerais = mediasGerais();
+    return ids.map(function (id) {
+      function ver(valor) { return Dados.comOrigemQuestoes(id, valor, function (d) { var r = horasRestantes(d, gerais); r.blocosTec = (d.blocosTec || []).length; return r; }); }
+      return { d: Dados.disciplina(id), blocos: Dados.blocosDe(id).length, tec: ver('tec'), pdf: ver('pdf') };
+    });
   }
 
   // Tempo de uma meta de teoria: minutos por página (sessões com páginas lançadas) × páginas por meta. Usa a matéria
@@ -434,5 +446,5 @@ var Previsao = (function () {
     return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(' de ', '/');
   }
 
-  return { calcular: calcular, mapa: mapa, fmtMes: fmtMes, JANELA_DIAS: JANELA_DIAS, JANELA_RITMO: JANELA_RITMO };
+  return { calcular: calcular, compararQuestoes: compararQuestoes, mapa: mapa, fmtMes: fmtMes, JANELA_DIAS: JANELA_DIAS, JANELA_RITMO: JANELA_RITMO };
 })();

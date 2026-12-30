@@ -931,7 +931,7 @@ var Dashboard = (function () {
   // ---------- Processo até o fim da teoria (bloquinhos) ----------
   var TIPO_COR = { teoria: 'teoria', bateria: 'questoes', favoritas: 'favoritas', erros: 'erros', anotacoes: 'anotacoes' };
   // Questões do PDF: ímpares e pares na cor das questões; as erradas na cor dos erros.
-  function corEtapa(it) { return it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'erros' : 'questoes') : TIPO_COR[it.tipo]; }
+  function corEtapa(it) { return it.tipo === 'pdf' ? (it.parte === 'erradas' ? 'erros' : it.parte === 'bateria' ? 'bateria' : it.parte === 'revisao' ? 'revpdf' : 'questoes') : TIPO_COR[it.tipo]; }
 
   function bloquinhoEtapa(it, atual) {
     var nome, sub;
@@ -981,7 +981,7 @@ var Dashboard = (function () {
         el('span', { class: 'data-fraca', text: plano.pendentes.length ? 'Faltam ' + plano.pendentes.length : 'Modo Leitura concluído' })
       ]),
       UI.barra(plano.itens.length ? feitas / plano.itens.length * 100 : 0),
-      el('div', { class: 'processo-legenda' }, [['teoria', 'Teoria'], ['questoes', 'Questões'], ['erros', 'Erros']].map(function (x) {
+      el('div', { class: 'processo-legenda' }, [['teoria', 'Teoria'], ['questoes', 'Questões'], ['erros', 'Erros']].concat(plano.questoesPdf ? [['bateria', 'Bateria'], ['revpdf', 'Revisão']] : []).map(function (x) {
         return el('span', { class: 'etapa-' + x[0] }, [el('i'), x[1]]);
       })),
       grupos.map(function (g) {

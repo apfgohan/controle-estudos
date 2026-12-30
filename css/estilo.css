@@ -961,6 +961,8 @@ a.item-link:hover .chip-link.ativo { background: var(--teal); color: #fff; }
 .recomendacao.rec-questoes, .etapa-questoes { --tipo-fundo: var(--verde-claro); --tipo-borda: var(--verde-borda); --tipo-texto: var(--verde-texto); }
 .recomendacao.rec-simulado, .etapa-simulado { --tipo-fundo: var(--roxo-claro); --tipo-borda: var(--roxo-borda); --tipo-texto: var(--roxo-texto); }
 .recomendacao.rec-favoritas, .etapa-favoritas { --tipo-fundo: var(--amarelo-claro); --tipo-borda: var(--amarelo-borda); --tipo-texto: var(--amarelo-texto); }
+.recomendacao.rec-bateria, .etapa-bateria { --tipo-fundo: var(--roxo-claro); --tipo-borda: var(--roxo-borda); --tipo-texto: var(--roxo-texto); }
+.recomendacao.rec-revpdf, .etapa-revpdf { --tipo-fundo: var(--laranja-claro); --tipo-borda: var(--laranja-borda); --tipo-texto: var(--laranja-texto); }
 .recomendacao.rec-erros, .etapa-erros { --tipo-fundo: var(--vermelho-claro); --tipo-borda: var(--vermelho-borda); --tipo-texto: var(--vermelho); }
 .recomendacao { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--raio); background: var(--tipo-fundo); border: 1px solid var(--tipo-borda); }
 .rec-topo { display: flex; align-items: center; gap: 8px; }
@@ -3134,7 +3136,7 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 
 /* ---------- Mapa das metas (Dashboard) ---------- */
 .mapa-metas .mm-t { --mm: var(--azul); --mm-texto: var(--azul-escuro); } .mapa-metas .mm-q { --mm: var(--verde); --mm-texto: var(--verde-texto); }
-.mapa-metas .mm-e { --mm: var(--vermelho); --mm-texto: var(--vermelho); } .mapa-metas .mm-r { --mm: var(--roxo); --mm-texto: var(--roxo-texto); }
+.mapa-metas .mm-e { --mm: var(--vermelho); --mm-texto: var(--vermelho); } .mapa-metas .mm-s { --mm: var(--roxo); --mm-texto: var(--roxo-texto); } .mapa-metas .mm-r { --mm: var(--laranja-texto); --mm-texto: var(--laranja-texto); }
 .mm-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 16px; } .mm-cab .secao-titulo { margin: 0; } .mm-cab select { width: auto; max-width: 100%; min-width: 210px; padding: 8px 12px; border: 1px solid var(--borda-forte); border-radius: 10px; background: var(--superficie); color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; } .painel + .mapa-metas { margin-top: 20px; }
 .mm-resumo { display: flex; flex-wrap: wrap; gap: 12px 34px; margin-bottom: 16px; } .mm-resumo strong { display: block; font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; } .mm-resumo span { font-size: 13px; color: var(--texto-2); }
 .mm-legenda { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--texto-2); } .mm-legenda span { display: inline-flex; align-items: center; gap: 7px; } .mm-legenda b { color: var(--texto); font-variant-numeric: tabular-nums; }
@@ -3149,3 +3151,20 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .mm-b.feita { color: #fff; } html.tema-escuro .mm-b.feita:not(.mm-t) { color: #16181c; }
 .mm-blocos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 16px; } .mm-bloco { border: 1px solid var(--borda); border-radius: 10px; padding: 11px 12px; background: var(--superficie-2); }
 .mm-bloco-cab { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 8px; } .mm-bloco-cab span { color: var(--texto-2); } .mm-bloco-metas { display: flex; flex-wrap: wrap; gap: 8px 6px; } .mm-bloco-metas .mm-b { flex: 1 0 26px; }
+
+/* Troca das questões do TEC pelas do PDF (Teoria) */
+.modal.modal-troca { max-width: 680px; }
+.troca-tabela { flex-shrink: 0; border: 1px solid var(--borda); border-radius: 12px; overflow: hidden; }
+.troca-linha { display: grid; grid-template-columns: minmax(0, 1fr) 96px 96px; gap: 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--borda); }
+label.troca-linha { cursor: pointer; }
+label.troca-linha:hover { background: var(--superficie-2); }
+.troca-cab { border-top: 0; background: var(--superficie-2); font-size: 12px; font-weight: 700; color: var(--texto-2); }
+.troca-linha > span:not(:first-child) { text-align: right; }
+.troca-linha strong, .troca-linha small { display: block; }
+.troca-linha small { font-size: 12px; color: var(--texto-2); }
+.troca-nome { display: flex; align-items: center; gap: 10px; }
+.troca-nome input { flex-shrink: 0; width: 17px; height: 17px; }
+.troca-menos strong { color: var(--verde); }
+.troca-mais strong { color: var(--vermelho); }
+.troca-total { font-weight: 700; }
+@media (max-width: 560px) { .troca-linha { grid-template-columns: minmax(0, 1fr) 62px 62px; gap: 6px; padding: 10px; } .troca-linha small { font-size: 11px; } }

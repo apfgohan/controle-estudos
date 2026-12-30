@@ -12,8 +12,8 @@ var Metas = (function () {
     erros: ['erros', 'Bateria de erros', 'alerta'],
     pdf: ['questoes', 'Questões do PDF', 'caderno2'],
     pdfErradas: ['erros', 'Erradas do PDF', 'alerta'],
-    pdfRevisao: ['questoes', 'Revisão', 'caderno2'],
-    pdfBateria: ['questoes', 'Bateria sortida', 'caderno2'],
+    pdfRevisao: ['revpdf', 'Revisão', 'caderno2'],
+    pdfBateria: ['bateria', 'Bateria sortida', 'caderno2'],
     anotacoes: ['anotacoes', 'Anotações', 'nota']
   };
   var TIPOS_REVISAO = {

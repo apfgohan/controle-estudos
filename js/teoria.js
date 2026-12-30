@@ -56,6 +56,12 @@ var Teoria = (function () {
       raiz.appendChild(el('div', { class: 'vazio' }, el('p', { text: ladoLista === 'revisao' ? 'Nenhuma matéria em revisão ainda. Elas aparecem aqui quando terminam o Modo Leitura.' : 'Todas as matérias já estão em revisão.' })));
       return;
     }
+    var noTec = ladoLista === 'teoria' ? atual.filter(function (d) { return !d.ehGrupo && !Dados.questoesPdf(d.id) && Dados.blocosDe(d.id).length; }) : [];
+    if (noTec.length) raiz.appendChild(el('div', { class: 'separar-exatas' }, [
+      UI.icone('livro'),
+      el('div', null, [el('strong', { text: 'Questões do Modo Leitura' }), el('span', { text: noTec.length + (noTec.length === 1 ? ' matéria usa' : ' matérias usam') + ' os cadernos do TEC. Compare com as questões do PDF e escolha quais trocar.' })]),
+      UI.botao('Comparar e trocar', function () { trocarParaPdf(noTec); }, 'btn-secundario')
+    ]));
     // A ordem de importância é a de todas as matérias: as posições valem na lista completa.
     function pos(d) { return d ? lista.indexOf(d) : null; }
     if (ladoLista === 'revisao') { raiz.appendChild(listaRevisao(atual, pos)); return; }
@@ -357,12 +363,11 @@ var Teoria = (function () {
       var ativo = (valor === 'pdf') === pdf;
       return el('button', { type: 'button', class: 'opcao-modo' + (ativo ? ' ativo' : ''), 'aria-pressed': String(ativo), onclick: function () {
         if (ativo) return;
-        UI.confirmar(valor === 'pdf'
-          ? 'Usar as questões do PDF em ' + d.nome + '? O Modo Leitura passa a ser: a leitura de cada PDF seguida das questões dele (até 20), as erradas no fim do bloco e, a cada 3 blocos, uma bateria de 40 questões sortidas com todas as que você já errou; 3 blocos depois de cada bloco, uma revisão de 15 questões dele. Os cadernos de teoria do TEC deixam de entrar na sequência (o que já foi feito neles continua no histórico).'
-          : 'Voltar a usar os cadernos do TEC em ' + d.nome + '? O Modo Leitura volta às baterias dos cadernos de teoria. As questões do PDF já lançadas continuam no histórico.', function () {
+        if (valor === 'pdf') { trocarParaPdf([d]); return; }
+        UI.confirmar('Voltar a usar os cadernos do TEC em ' + d.nome + '? O Modo Leitura volta às baterias dos cadernos de teoria. As questões do PDF já lançadas continuam no histórico.', function () {
           Dados.atualizarDisciplina(d.id, { questoes: valor });
           App.atualizar();
-          UI.aviso(valor === 'pdf' ? d.nome + ': questões do PDF no Modo Leitura' : d.nome + ': cadernos do TEC no Modo Leitura');
+          UI.aviso(d.nome + ': cadernos do TEC no Modo Leitura');
         }, 'Trocar');
       } }, [el('strong', { text: titulo }), el('span', { text: sub })]);
     }
@@ -373,6 +378,43 @@ var Teoria = (function () {
         op('pdf', 'Questões do PDF', 'Respondidas no programa, logo após cada PDF; erradas por bloco, bateria a cada 3 blocos e revisões. O TEC entra só no Modo Revisão')
       ])
     ]);
+  }
+
+  // Troca das questões do TEC pelas do PDF, em uma ou várias matérias, com o que falta em cada jeito.
+  function trocarParaPdf(ds) {
+    var varias = ds.length > 1, linhas = Previsao.compararQuestoes(ds.map(function (d) { return d.id; })), total = el('div', { class: 'troca-total' });
+    function h(x) { return UI.fmtNum(Math.round(x)) + ' h'; }
+    linhas.forEach(function (x) { x.marca = el('input', { type: 'checkbox', checked: !varias || Math.round(x.pdf.horas) <= Math.round(x.tec.horas), 'aria-label': 'Trocar ' + x.d.nome, onchange: somar }); });
+    function escolhidas() { return linhas.filter(function (x) { return !varias || x.marca.checked; }); }
+    function somar() {
+      var l = escolhidas(), t = 0, p = 0; l.forEach(function (x) { t += x.tec.horas; p += x.pdf.horas; });
+      var dif = Math.round(t) - Math.round(p);
+      total.textContent = !l.length ? 'Nenhuma matéria marcada.' : 'De ' + h(t) + ' para ' + h(p) + (dif > 0 ? ': ' + h(dif) + ' a menos.' : dif < 0 ? ': ' + h(-dif) + ' a mais.' : ': sem diferença de tempo.');
+    }
+    somar();
+    var m = UI.modal('Usar as questões do PDF', [
+      el('p', { class: 'modal-desc', text: 'Depois de cada PDF vêm as questões dele (até 20); no fim do bloco, as erradas. A cada 3 blocos, uma bateria de 40, e 3 blocos depois de cada bloco, uma revisão de 20. O TEC entra no Modo Revisão.' }),
+      el('div', { class: 'troca-tabela' }, [el('div', { class: 'troca-linha troca-cab' }, [el('span', { text: 'O que falta' }), el('span', { text: 'TEC' }), el('span', { text: 'PDF' })])].concat(linhas.map(function (x) {
+        var n = x.pdf.blocosTec, melhor = Math.round(x.pdf.horas) - Math.round(x.tec.horas);
+        function lado(r, classe) { return el('span', { class: classe }, [el('strong', { text: h(r.horas) }), el('small', { text: UI.fmtNum(r.questoes) + ' questões' })]); }
+        return el(varias ? 'label' : 'div', { class: 'troca-linha' }, [
+          el('span', { class: 'troca-nome' }, [varias ? x.marca : null, el('span', null, [el('strong', { text: x.d.nome }),
+            el('small', { text: x.pdf.modo === 'revisao' && x.tec.modo !== 'revisao' ? 'Todos os blocos já feitos: vai para o Modo Revisão' : n ? n + ' de ' + x.blocos + (n === 1 ? ' bloco já conta como concluído' : ' blocos já contam como concluídos') : 'Nenhum bloco concluído ainda' })])]),
+          lado(x.tec, ''), lado(x.pdf, melhor < 0 ? 'troca-menos' : melhor > 0 ? 'troca-mais' : '')
+        ]);
+      }))),
+      varias ? total : null,
+      el('p', { class: 'data-fraca', text: 'Conta como concluído o bloco com a teoria pronta e pelo menos 1 bateria do TEC feita. As baterias e os erros que ainda faltavam nele saem da sequência; o que você já fez continua no histórico.' })
+    ], [
+      { texto: 'Cancelar', classe: 'btn-secundario' },
+      { texto: varias ? 'Trocar as marcadas' : 'Trocar', classe: 'btn-primario', acao: function () {
+        var l = escolhidas(); if (!l.length) { UI.aviso('Marque pelo menos uma matéria'); return false; }
+        l.forEach(function (x) { Dados.atualizarDisciplina(x.d.id, { questoes: 'pdf' }); });
+        App.atualizar();
+        UI.aviso(l.length === 1 ? l[0].d.nome + ': questões do PDF no Modo Leitura' : l.length + ' matérias com as questões do PDF');
+      } }
+    ]);
+    m.caixa.classList.add('modal-troca');
   }
 
   function painelModo(d) {

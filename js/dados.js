@@ -677,10 +677,30 @@ var Dados = (function () {
     // modo: 'revisao' = entrar no Modo Revisão antes de terminar o Modo Leitura; 'auto' = seguir até o fim.
     if (campos.modo != null) { if (campos.modo === 'revisao') d.modo = 'revisao'; else delete d.modo; }
     // questoes: 'pdf' = no Modo Leitura, as questões são as do próprio PDF (sem cadernos de teoria); 'tec' = cadernos do TEC.
-    if (campos.questoes != null) { if (campos.questoes === 'pdf') d.questoes = 'pdf'; else delete d.questoes; }
+    if (campos.questoes != null) aplicarOrigemQuestoes(d, campos.questoes);
     // simulados do Modo Revisão: { sistema: 'area' | 'prova', questoes: mínimo por volta }
     if (campos.simulados != null) d.simulados = { sistema: campos.simulados.sistema === 'prova' ? 'prova' : 'area', questoes: Math.max(1, Math.round(Number(campos.simulados.questoes) || 50)) };
     salvar();
+  }
+
+  // Troca de TEC para PDF no meio da matéria (dez/2026): os blocos já feitos no TEC (teoria pronta e ao menos uma bateria
+  // concluída) ficam anotados em d.blocosTec e contam como concluídos; só os outros usam as questões do PDF. d.pdfDesde =
+  // quando trocou: as metas lançadas antes continuam avaliadas pela sequência do TEC.
+  function aplicarOrigemQuestoes(d, valor) {
+    if (valor !== 'pdf') { delete d.questoes; delete d.blocosTec; delete d.pdfDesde; return; }
+    if (d.questoes === 'pdf') return;
+    d.blocosTec = blocosFeitosTec(d.id); d.pdfDesde = Date.now(); d.questoes = 'pdf';
+  }
+  function blocosFeitosTec(disciplinaId) {
+    return planoTec(disciplinaId).progresso.filter(function (p) {
+      return p.teoriaConcluida && (p.baterias || []).some(function (b) { return b.concluida; });
+    }).map(function (p) { return p.bloco.id; });
+  }
+  // Roda fn como se a matéria usasse a outra origem das questões, sem gravar nada (comparativo da troca).
+  function comOrigemQuestoes(disciplinaId, valor, fn) {
+    var d = disciplina(disciplinaId), antes = { questoes: d.questoes, blocosTec: d.blocosTec, pdfDesde: d.pdfDesde };
+    try { aplicarOrigemQuestoes(d, valor); return fn(d); }
+    finally { Object.keys(antes).forEach(function (k) { if (antes[k] === undefined) delete d[k]; else d[k] = antes[k]; }); }
   }
 
   // Modo de estudo da disciplina: Revisão quando o Modo Leitura termina (automático) ou quando o usuário escolhe antes.
@@ -1195,8 +1215,8 @@ var Dados = (function () {
       if (jaErrouPdf(a.id, q)) erradas.push(a.id + '|' + q.id); else if (!q.x) (tentativasPdf(a.id, q).length ? outras : ineditas).push(a.id + '|' + q.id); }); }); });
     return { erradas: erradas, novas: ineditas, outras: outras, qtd: Math.max(erradas.length, Math.min(QUESTOES_BATERIA_PDF, erradas.length + ineditas.length + outras.length)) };
   }
-  // Revisão de um bloco, 3 blocos depois dele: 15 questões quaisquer dos PDFs do bloco (menos as anuladas).
-  var QUESTOES_REVISAO_PDF = 15, BLOCOS_ATE_REVISAO = 3;
+  // Revisão de um bloco, 3 blocos depois dele: 20 questões quaisquer dos PDFs do bloco (menos as anuladas).
+  var QUESTOES_REVISAO_PDF = 20, BLOCOS_ATE_REVISAO = 3;
   function candidatasRevisao(blocoId) {
     var r = []; aulasDe(blocoId).forEach(function (a) { questoesDaAula(a).forEach(function (q) { if (!q.x) r.push(a.id + '|' + q.id); }); }); return r;
   }
@@ -1235,6 +1255,16 @@ var Dados = (function () {
   // Aula com as questões reconhecidas (ficha): responde no programa (prog). Sem ela, os totais são lançados à mão.
   function planoPdfNovo(disciplinaId) {
     var blocos = blocosDe(disciplinaId), N = blocos.length, lanc = lancamentosPdf(), itens = [], temQ = {};
+    var dTec = disciplina(disciplinaId), feitosTec = {}, etapasTec = {};
+    if (dTec && dTec.pdfDesde) {
+      (dTec.blocosTec || []).forEach(function (id) { feitosTec[id] = true; });
+      // As baterias (e os erros) concluídas no TEC continuam no bloco delas, como feitas.
+      planoTec(disciplinaId).itens.forEach(function (it) {
+        if (!it.concluido || (it.tipo !== 'bateria' && it.tipo !== 'erros')) return;
+        var b = it.tipo === 'erros' ? it.par.blocos[it.par.blocos.length - 1] : it.bloco, n = blocos.indexOf(b) + 1;
+        if (n) (etapasTec[b.id] = etapasTec[b.id] || []).push(Object.assign({}, it, { passo: n }));
+      });
+    }
     var progresso = blocos.map(function (b) {
       var aulas = aulasDe(b.id);
       return { bloco: b, topicos: topicosDe(b.id), aulas: aulas, caderno: null, baterias: null,
@@ -1254,6 +1284,17 @@ var Dados = (function () {
       }
       // Lançamentos da sequência anterior (todas, ímpares e pares do bloco) continuam valendo.
       var todas = lanc['todas|' + b.id], imp = lanc['impares|' + b.id], par = lanc['pares|' + b.id], antigas = todas || imp || par;
+      if (feitosTec[b.id]) { // feito no TEC antes da troca: sem questões do PDF, erradas nem revisão
+        if (!aulas.length) teoria(null);
+        aulas.forEach(function (a) {
+          teoria(a);
+          var ja = 'aula|' + b.id + '|' + a.id;
+          if (lanc[ja] && lanc[ja].fechou) itens.push(etapa('aula', n, [b], ja, { aula: a, numPdf: pdfs.length > 1 ? pdfs.indexOf(a) + 1 : 0, prog: questoesDaAula(a).length > 0, qtd: lanc[ja].feitas, totalPdf: questoesDaAula(a).length }));
+        });
+        itens = itens.concat(etapasTec[b.id] || []);
+        bateria(i, n); revisao(i, n);
+        return;
+      }
       if (!aulas.length) teoria(null);
       aulas.forEach(function (a) {
         teoria(a);
@@ -1277,16 +1318,19 @@ var Dados = (function () {
         if (!er.concluido && ((antes && lanc[antes].fechou) || semErros)) { er.concluido = true; er.semErros = semErros; if (antes) er.ultimo = lanc[antes].ultimo; }
         itens.push(er);
       }
-      bateria(i, n);
-      // Depois das metas do bloco (e da bateria, quando há): a revisão do bloco de 3 atrás. No último bloco não há.
+      itens = itens.concat(etapasTec[b.id] || []);
+      bateria(i, n); revisao(i, n);
+    });
+    // Depois das metas do bloco (e da bateria, quando há): a revisão do bloco de 3 atrás. No último bloco não há.
+    function revisao(i, n) {
       var rev = blocos[i - BLOCOS_ATE_REVISAO];
       if (!rev || n === N || !temQ[rev.id]) return;
       var chaveR = 'revisao|' + rev.id, sort = questoesDaEtapaPdf(chaveR), tem = candidatasRevisao(rev.id).length;
       itens.push(etapa('revisao', n, [rev], chaveR, { prog: tem > 0, qtd: sort ? sort.length : Math.min(QUESTOES_REVISAO_PDF, tem) || QUESTOES_REVISAO_PDF }));
-    });
+    }
     function bateria(i, n) {
       if (n % 3 && n !== N) return;
-      var grupo = blocos.slice(i - i % 3, n); if (!grupo.some(function (x) { return temQ[x.id]; })) return;
+      var grupo = blocos.slice(i - i % 3, n).filter(function (x) { return !feitosTec[x.id]; }); if (!grupo.some(function (x) { return temQ[x.id]; })) return;
       var ids = grupo.map(function (x) { return x.id; }), chaveB = 'bateria|' + ids.join(','), sorteadas = questoesDaEtapaPdf(chaveB), c = candidatasBateria(ids);
       itens.push(etapa('bateria', n, grupo, chaveB, { prog: c.qtd > 0, qtd: sorteadas ? sorteadas.length : c.qtd || QUESTOES_BATERIA_PDF, jaErradas: sorteadas ? db.bateriasPdf[chaveB].erradas || 0 : c.erradas.length, sorteada: !!sorteadas }));
     }
@@ -1433,7 +1477,11 @@ var Dados = (function () {
   }
 
   function planoTeoria(disciplinaId, semAnotacoes) {
-    if (questoesPdf(disciplinaId)) return planoPdf(disciplinaId, semAnotacoes);
+    var dp = disciplina(disciplinaId);
+    if (questoesPdf(disciplinaId) && !(simulando && dp.pdfDesde && simulandoEm < dp.pdfDesde)) return planoPdf(disciplinaId, semAnotacoes);
+    return planoTec(disciplinaId);
+  }
+  function planoTec(disciplinaId) {
     var blocos = blocosDe(disciplinaId);
     var nb = numBaterias(disciplinaId);
     var atrasos = ATRASO_BATERIA.slice(0, nb);
@@ -2137,7 +2185,7 @@ var Dados = (function () {
   // (ou rodada de favoritadas, caderno de erros etc.). Leitura parcial, bateria incompleta e matéria no Modo
   // Revisão avançam o ciclo, mas não contam.
   var REGRA_META = 2;
-  var metaEmAberto = null, simulando = false, memoMeta = { em: null, r: {} };
+  var metaEmAberto = null, simulando = false, simulandoEm = 0, memoMeta = { em: null, r: {} };
   function chaveEtapa(it) {
     return [it.tipo, it.bloco ? it.bloco.id : '', it.numero || '', it.grupo || '', it.parte || '', it.chave || '', it.par ? it.par.par : '', it.passo || ''].join('|');
   }
@@ -2179,7 +2227,7 @@ var Dados = (function () {
   function avaliarMetaAntiga(s) {
     var todas = db.sessoes;
     var anteriores = todas.filter(function (x) { return x !== s && lancadaAntes(x, s); });
-    simulando = true;
+    simulando = true; simulandoEm = s.criadoEm || Date.parse(s.data) || 0;
     try {
       db.sessoes = anteriores;
       var modo = modoDeEstudo(s.disciplinaId).modo;
@@ -3269,7 +3317,7 @@ var Dados = (function () {
     idsDaUnidade: idsDaUnidade, unidadeQuestoes: unidadeQuestoes, unidadesQuestoes: unidadesQuestoes, idsQuestoes: idsQuestoes, donaRevisao: donaRevisao, fontesRevisao: fontesRevisao, bloqueio: bloqueio, possiveisAntes: possiveisAntes, definirDependencia: definirDependencia, criarGrupo: criarGrupo, definirGrupo: definirGrupo,
     EXATAS_GUIA: EXATAS_GUIA, acharMateria: acharMateria, exatasParaSeparar: exatasParaSeparar, separarExatas: separarExatas, dispensarSeparacaoExatas: dispensarSeparacaoExatas, blocosDeTeoria: blocosDeTeoria,
     criarDisciplina: criarDisciplina, atualizarDisciplina: atualizarDisciplina, excluirDisciplina: excluirDisciplina, moverDisciplina: moverDisciplina,
-    modoDeEstudo: modoDeEstudo,
+    modoDeEstudo: modoDeEstudo, comOrigemQuestoes: comOrigemQuestoes,
     blocosDe: blocosDe, bloco: bloco, criarBloco: criarBloco, atualizarBloco: atualizarBloco, excluirBloco: excluirBloco,
     relevancia: relevancia, definirRelevancia: definirRelevancia,
     topicosDe: topicosDe, topico: topico, topicosDaDisciplina: topicosDaDisciplina,
@@ -3315,7 +3363,7 @@ var Dados = (function () {
     aulasDe: aulasDe, aula: aula, aulasHistoricas: aulasHistoricas, definirAulaConcluida: definirAulaConcluida, ultimoEstudoAula: ultimoEstudoAula, nomeAula: nomeAula,
     paginasPorMeta: paginasPorMeta, definirPaginasPorMeta: definirPaginasPorMeta, totalPaginas: totalPaginas, paginasLidas: paginasLidas,
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
-    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, questoesDaMetaPdf: questoesDaMetaPdf, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, arqDaFicha: arqDaFicha,
+    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, questoesDaMetaPdf: questoesDaMetaPdf, QUESTOES_META_PDF: QUESTOES_META_PDF, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, arqDaFicha: arqDaFicha,
     respostaPdf: respostaPdf, responderPdf: responderPdf, etapaDaChave: etapaDaChave, questoesDaEtapaPdf: questoesDaEtapaPdf, sortearBateria: sortearBateria, situacaoPdf: situacaoPdf, chavePdfAtual: chavePdfAtual, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
     topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
     TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, moverMaterial: moverMaterial, cursosUsados: cursosUsados,

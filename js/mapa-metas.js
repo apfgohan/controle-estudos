@@ -3,13 +3,13 @@
 // Ao escolher uma matéria, mostra os blocos dela.
 window.MapaMetas = (function () {
   var el = UI.el;
-  var TIPOS = [['t', 'Teoria'], ['q', 'Questões'], ['e', 'Erradas'], ['r', 'Baterias e revisões']];
+  var TIPOS = [['t', 'Teoria'], ['q', 'Questões'], ['e', 'Erradas'], ['s', 'Baterias'], ['r', 'Revisões']];
   var materia = '', aberta = false; // valem até recarregar a página
 
   function tipo(it) {
     if (it.tipo === 'teoria') return 't';
     if (it.tipo === 'erros' || it.parte === 'erradas') return 'e';
-    return it.parte === 'bateria' || it.parte === 'revisao' ? 'r' : 'q';
+    return it.parte === 'bateria' ? 's' : it.parte === 'revisao' ? 'r' : 'q';
   }
   function letra(it) { return it.parte === 'revisao' ? 'R' : it.parte === 'bateria' ? 'B' : { t: 'T', q: 'Q', e: 'E' }[tipo(it)]; }
 
