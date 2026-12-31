@@ -1167,6 +1167,43 @@ var Dados = (function () {
     if (f.qs.length) { delete x.aula.semQuestoes; if (nova && f.teoria && !x.aula.concluido) x.aula.paginas = f.teoria; }
     salvar();
   }
+  // ---------- PDFs a trocar pelo padrão novo (questões comentadas e bateria final) ----------
+  // No padrão novo a ficha traz mista (sem bateria) ou fixacao (com ela). pdfAntigo = arquivo já lido que não é do padrão,
+  // nas matérias que usam o TEC (nelas a ficha só é gravada quando o PDF é do padrão novo).
+  function pdfNoPadrao(a) { var q = a && a.questoes; return !!(q && (q.qs || []).length && (q.mista || q.fixacao != null)); }
+  function marcarPdfAntigo(id, arq) { var x = aula(id); if (!x || x.aula.pdfAntigo === arq) return; x.aula.pdfAntigo = arq; salvar(); }
+  // Arquivo que ainda não foi lido com o reconhecimento atual: não dá para dizer se é do padrão novo.
+  function pdfSemConferir(a) {
+    if (!a.arquivo || a.pdfAntigo === arqDaFicha(a.arquivo)) return false;
+    var q = a.questoes; return !q || (!(q.qs || []).length && !(q.v >= 2));
+  }
+  // Matérias do ciclo no Modo Leitura, a partir da vez: [{ d, pdfs: [{ bloco, aula, lido, lidas, total, feitas, qtd, comecou, conferir }] }].
+  // Entram as aulas em PDF ainda não lidas ou com as questões por fazer, e os blocos sem nenhuma aula (aula = null).
+  function pdfsParaTrocar() {
+    var c = db.ciclo, n = c.itens.length, vistos = {}, r = [];
+    for (var i = 0; i < n; i++) {
+      var id = c.itens[(c.posicaoAtual + i) % n].disciplinaId, d = disciplina(id);
+      if (vistos[id] || !d || d.ehGrupo) continue;
+      vistos[id] = true;
+      if (modoDeEstudo(id).modo !== 'leitura') continue;
+      var ja = {}, lista = [];
+      planoTeoria(id).pendentes.forEach(function (it) {
+        var daAula = it.tipo === 'pdf' && it.parte === 'aula';
+        if (it.tipo !== 'teoria' && !daAula) return;
+        var as = daAula ? [it.aula] : it.aulas || [];
+        if (!as.length) { if (!ja[it.bloco.id]) lista.push({ bloco: it.bloco, aula: null }); ja[it.bloco.id] = true; return; }
+        as.forEach(function (a) {
+          if (ja[a.id] || a.tipo !== 'pdf' || (!daAula && a.concluido) || pdfNoPadrao(a)) return;
+          ja[a.id] = true;
+          var l = leituraAula(a), s = daAula && it.prog ? situacaoPdf(it.chave) : null, feitas = s ? s.feitas : daAula ? it.feitas : 0;
+          lista.push({ bloco: it.bloco, aula: a, lido: !!a.concluido, lidas: l.lidas, total: l.total, feitas: feitas, qtd: daAula ? it.qtd : 0, comecou: a.concluido ? feitas > 0 : l.lidas > 0, conferir: pdfSemConferir(a) });
+        });
+      });
+      if (lista.length) r.push({ d: d, pdfs: lista });
+    }
+    return r;
+  }
+
   function definirSemQuestoes(id, sim) { var x = aula(id); if (!x) return; if (sim) x.aula.semQuestoes = true; else delete x.aula.semQuestoes; salvar(); }
   function tentativasPdf(aulaId, q) { var r = db.respostasPdf[aulaId + '|' + q.id]; return r && r.h === q.h ? r.tent || [] : []; }
   // Resposta dada numa etapa (null = ainda não respondida nela).
@@ -3363,7 +3400,7 @@ var Dados = (function () {
     aulasDe: aulasDe, aula: aula, aulasHistoricas: aulasHistoricas, definirAulaConcluida: definirAulaConcluida, ultimoEstudoAula: ultimoEstudoAula, nomeAula: nomeAula,
     paginasPorMeta: paginasPorMeta, definirPaginasPorMeta: definirPaginasPorMeta, totalPaginas: totalPaginas, paginasLidas: paginasLidas,
     leituraAula: leituraAula, metasDaTeoria: metasDaTeoria, concluirLidas: concluirLidas,
-    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, questoesDaMetaPdf: questoesDaMetaPdf, QUESTOES_META_PDF: QUESTOES_META_PDF, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, arqDaFicha: arqDaFicha,
+    andamentoMeta: andamentoMeta, questoesPdf: questoesPdf, acertoPdf: acertoPdf, tituloPdf: tituloPdf, ordemPdf: ordemPdf, questoesDaAula: questoesDaAula, questoesDaMetaPdf: questoesDaMetaPdf, QUESTOES_META_PDF: QUESTOES_META_PDF, definirQuestoesAula: definirQuestoesAula, definirSemQuestoes: definirSemQuestoes, pdfsParaTrocar: pdfsParaTrocar, pdfNoPadrao: pdfNoPadrao, marcarPdfAntigo: marcarPdfAntigo, arqDaFicha: arqDaFicha,
     respostaPdf: respostaPdf, responderPdf: responderPdf, etapaDaChave: etapaDaChave, questoesDaEtapaPdf: questoesDaEtapaPdf, sortearBateria: sortearBateria, situacaoPdf: situacaoPdf, chavePdfAtual: chavePdfAtual, nomeParte: nomeParte, GRUPO_ERRADAS_PDF: GRUPO_ERRADAS_PDF,
     topicosParaAulas: topicosParaAulas, definirArquivoAula: definirArquivoAula, ajustarLeituraAula: ajustarLeituraAula, converterTopicosEmAulas: converterTopicosEmAulas,
     TIPOS_MATERIAL: TIPOS_MATERIAL, criarMaterial: criarMaterial, atualizarMaterial: atualizarMaterial, excluirMaterial: excluirMaterial, moverMaterial: moverMaterial, cursosUsados: cursosUsados,

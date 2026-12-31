@@ -140,13 +140,17 @@ var Leitor = (function () {
         // Vai também para o Google Drive (fila: se estiver sem internet ou sem permissão, sobe depois).
         if (window.Drive && Drive.configurado()) Drive.enviarPdf(a.id);
         var noDrive = window.Drive && Drive.configurado() && Drive.ligado() ? ' · enviando para o Google Drive' : '', x = Dados.aula(a.id);
-        if (!x || !Dados.questoesPdf(x.bloco.disciplinaId)) { UI.aviso(noDrive ? 'PDF guardado (' + n + ' páginas)' + noDrive : 'PDF guardado neste aparelho (' + n + ' páginas)'); return n; }
+        var tec = !x || !Dados.questoesPdf(x.bloco.disciplinaId);
+        if (tec) UI.aviso(noDrive ? 'PDF guardado (' + n + ' páginas)' + noDrive : 'PDF guardado neste aparelho (' + n + ' páginas)');
+        if (!x) return n;
         // Questões do PDF: separa a teoria das questões, que passam a ser respondidas no programa.
-        UI.aviso('Lendo as questões do PDF…');
-        return QuestoesPdf.processar(a.id).then(function (g) {
+        // Matéria que usa o TEC: lê só para contar as páginas de teoria dos PDFs do padrão novo.
+        if (!tec) UI.aviso('Lendo as questões do PDF…');
+        return QuestoesPdf.processar(a.id, tec).then(function (g) {
+          if (tec) { if (g.questoes.length) UI.aviso('PDF guardado: ' + Dados.aula(a.id).aula.questoes.teoria + ' páginas de teoria' + noDrive); return n; }
           var f = Dados.aula(a.id).aula.questoes || {};
           UI.aviso(g.questoes.length ? (f.mista ? f.teoria + ' páginas de leitura, com ' + g.questoes.length + ' questões ao longo delas' : f.teoria + ' páginas de teoria e ' + g.questoes.length + ' questões' + (f.fixacao ? ' na bateria final' : '')) + noDrive : 'PDF guardado, mas nenhuma questão foi reconhecida nele' + noDrive); return n;
-        }, function (e) { console.error(e); UI.aviso('PDF guardado, mas não foi possível ler as questões'); return n; });
+        }, function (e) { console.error(e); if (!tec) UI.aviso('PDF guardado, mas não foi possível ler as questões'); return n; });
       });
     }).catch(function (e) { if (e && e.message !== 'não é PDF') { console.error(e); UI.aviso('Não foi possível ler esse PDF'); } throw e; });
   }

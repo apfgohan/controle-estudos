@@ -34,13 +34,15 @@ var QuestoesPdf = (function () {
   function arqDaAula(a, rec) { return a.arquivo ? Dados.arqDaFicha(a.arquivo) : rec ? Dados.arqDaFicha(rec) : ''; }
 
   // Lê as questões do PDF guardado neste aparelho e atualiza a ficha da aula. Devolve o registro { arq, v, questoes }.
-  function processar(aulaId) {
+  // soNovo (matérias que usam o TEC): só guarda a ficha se o PDF for do padrão novo; o outro fica marcado como antigo.
+  function processar(aulaId, soNovo) {
     return Promise.all([PdfsDados.obterPdf(aulaId), Leitor.carregarPdfJs()]).then(function (r) {
       var rec = r[0]; if (!rec) throw new Error('O PDF desta aula não está neste aparelho.');
       return rec.blob.arrayBuffer().then(function (buf) { return r[1].getDocument({ data: buf }).promise; }).then(function (doc) {
         return QuestoesPdfLer.ler(doc).then(function (lido) { doc.destroy(); return lido; }, function (e) { doc.destroy(); throw e; });
       }).then(function (lido) {
         var x = Dados.aula(aulaId); if (!x) throw new Error('Aula não encontrada.');
+        if (soNovo && (lido.mista === undefined || !lido.questoes.length)) { Dados.marcarPdfAntigo(aulaId, arqDaAula(x.aula, rec)); return { aulaId: aulaId, questoes: [] }; }
         var todas = lido.questoes.concat(lido.extras).filter(function (q) { return q.g && q.e; });
         var g = { aulaId: aulaId, arq: arqDaAula(x.aula, rec), v: QuestoesPdfLer.VERSAO, questoes: todas.map(function (q) {
           return { id: q.id, h: q.h, tipo: q.tipo, n: q.n, banca: q.banca, e: q.e, alts: q.alts, ce: q.ce, g: q.g, coment: q.coment || [], tabela: !!q.tabela, p: q.p, y: q.y, trecho: q.trecho.map(function (l) { return [l.p, l.y, l.h]; }) };
@@ -77,15 +79,16 @@ var QuestoesPdf = (function () {
     if (window.Nuvem && Nuvem.ativa() && !Nuvem.podeGravar()) return;
     var lista = [];
     Dados.disciplinas().forEach(function (d) {
-      if (!Dados.questoesPdf(d.id)) return;
+      var tec = !Dados.questoesPdf(d.id);
       Dados.blocosDe(d.id).forEach(function (b) { Dados.aulasDe(b.id).forEach(function (a) {
         if (a.tipo !== 'pdf' || !PdfsDados.temPdf(a.id) || falhas[a.id]) return;
+        if (tec && (a.concluido || a.pdfAntigo === arqDaAula(a))) return;
         if (!a.questoes || a.questoes.v !== QuestoesPdfLer.VERSAO || (a.arquivo && a.questoes.arq !== arqDaAula(a))) lista.push(a.id);
       }); });
     });
     if (!lista.length) return;
     conferindo = true;
-    lista.reduce(function (p, id) { return p.then(function () { return processar(id).catch(function (e) { falhas[id] = true; console.error('Questões não lidas', e); }); }); }, Promise.resolve())
+    lista.reduce(function (p, id) { return p.then(function () { return processar(id, !Dados.questoesPdf(Dados.aula(id).bloco.disciplinaId)).catch(function (e) { falhas[id] = true; console.error('Questões não lidas', e); }); }); }, Promise.resolve())
       .then(function () { conferindo = false; if (/^#?\/?(metas|teoria|)(\/|$)/.test(location.hash) && !document.querySelector('.modal-fundo')) App.atualizar(); });
   }
   [3000, 9000, 25000].forEach(function (t) { setTimeout(conferir, t); });
@@ -449,7 +452,8 @@ var QuestoesPdf = (function () {
     svg.addEventListener('pointerdown', function (ev) {
       var trase = ev.pointerType === 'pen' && (ev.button === 5 || ev.buttons & 32); // borracha na ponta de trás da caneta
       if (ev.pointerType === 'pen') usoCaneta = ev.timeStamp; else if (ev.pointerType === 'touch' && ev.timeStamp - usoCaneta < 1000) return; // palma da mão
-      if (ev.button > 0 && !trase && !(ev.button === 2 && ev.pointerType === 'pen')) return; // o botão lateral da caneta não interrompe o traço ev.preventDefault(); ativo = ev.pointerId; pendente = null; try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
+      if (ev.button > 0 && !trase && !(ev.button === 2 && ev.pointerType === 'pen')) return; // o botão lateral da caneta não interrompe o traço
+      ev.preventDefault(); ativo = ev.pointerId; pendente = null; try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
       if (modo === 'borracha' || trase) { apaga = true; apagar(ev); return; }
       var real = ev.pointerType !== 'mouse' && ev.pressure !== 0.5; at = { c: tinta, l: GROSSURAS[grossa][1], real: real, s: ev.pointerType === 'mouse' ? 0.5 : 0.2, w: larg, p: [pt(ev, real)] }; no = risco(at);
     });

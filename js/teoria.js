@@ -62,6 +62,15 @@ var Teoria = (function () {
       el('div', null, [el('strong', { text: 'Questões do Modo Leitura' }), el('span', { text: noTec.length + (noTec.length === 1 ? ' matéria usa' : ' matérias usam') + ' os cadernos do TEC. Compare com as questões do PDF e escolha quais trocar.' })]),
       UI.botao('Comparar e trocar', function () { trocarParaPdf(noTec); }, 'btn-secundario')
     ]));
+    var trocar = ladoLista === 'teoria' ? Dados.pdfsParaTrocar() : [];
+    if (trocar.length) {
+      var qtdPdfs = trocar.reduce(function (s, x) { return s + x.pdfs.length; }, 0);
+      raiz.appendChild(el('div', { class: 'separar-exatas' }, [
+        UI.icone('pdf'),
+        el('div', null, [el('strong', { text: 'PDFs no padrão novo' }), el('span', { text: (qtdPdfs === 1 ? 'Falta enviar 1 PDF' : 'Faltam enviar ' + qtdPdfs + ' PDFs') + ' em ' + (trocar.length === 1 ? '1 matéria' : trocar.length + ' matérias') + ' do ciclo. Primeiro da fila: ' + trocar[0].d.nome + ', ' + trocar[0].pdfs[0].bloco.nome + '.' })]),
+        UI.botao('Ver lista', pdfsNovos, 'btn-secundario')
+      ]));
+    }
     // A ordem de importância é a de todas as matérias: as posições valem na lista completa.
     function pos(d) { return d ? lista.indexOf(d) : null; }
     if (ladoLista === 'revisao') { raiz.appendChild(listaRevisao(atual, pos)); return; }
@@ -378,6 +387,54 @@ var Teoria = (function () {
         op('pdf', 'Questões do PDF', 'Respondidas no programa, logo após cada PDF; erradas por bloco, bateria a cada 3 blocos e revisões. O TEC entra só no Modo Revisão')
       ])
     ]);
+  }
+
+  // Lista dos PDFs a trocar pelo padrão novo, por matéria do ciclo, com o envio ali mesmo.
+  function pdfsNovos() {
+    var corpo = el('div', { class: 'pdn' }), enviando = {};
+    function situacao(p) {
+      if (!p.aula) return 'Bloco sem aula cadastrada';
+      var s = p.lido ? (p.feitas ? p.feitas + (p.qtd ? ' de ' + p.qtd : '') + ' questões respondidas' : 'Leitura pronta, faltam as questões') : p.lidas ? 'Lido: ' + p.lidas + ' de ' + p.total + ' páginas' : 'Não lido';
+      if (!p.aula.arquivo) s += ' · sem PDF no programa';
+      return s + (p.conferir ? ' · arquivo ainda não conferido' : '');
+    }
+    function linha(d, p) {
+      var acao;
+      if (!p.aula) acao = el('a', { class: 'btn btn-secundario', href: '#/teoria/' + d.id, onclick: function () { m.fechar(); }, text: 'Abrir matéria' });
+      else {
+        var entrada = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true, onchange: function () {
+          var f = entrada.files[0]; if (!f) return;
+          enviando[p.aula.id] = true; desenhar();
+          Leitor.enviarPdf(p.aula, f).catch(function () { /* aviso já mostrado */ }).then(function () { delete enviando[p.aula.id]; desenhar(); App.atualizar(); });
+        } });
+        var bt = UI.botao(enviando[p.aula.id] ? 'Enviando…' : 'Enviar PDF', function () {
+          if (!p.comecou) { entrada.click(); return; }
+          UI.confirmar(p.lido ? 'Trocar o PDF de "' + p.aula.nome + '"? Você já respondeu ' + p.feitas + ' questões do atual, e elas não passam para o novo. Se faltam poucas, vale terminar com o atual.'
+            : 'Trocar o PDF de "' + p.aula.nome + '"? As ' + p.lidas + ' páginas já lidas deixam de contar, e os grifos do atual ficam fora do lugar no novo.', function () { entrada.click(); }, 'Trocar');
+        }, 'btn-secundario');
+        bt.disabled = !!enviando[p.aula.id];
+        acao = el('span', null, [bt, entrada]);
+      }
+      return el('div', { class: 'pdn-linha' }, [
+        el('div', null, [el('strong', { text: p.bloco.nome + (p.aula ? ' · ' + p.aula.nome : '') }), el('small', { class: p.comecou ? 'comecou' : '', text: situacao(p) })]), acao
+      ]);
+    }
+    function desenhar() {
+      var l = Dados.pdfsParaTrocar(); corpo.innerHTML = '';
+      if (!l.length) corpo.appendChild(el('p', { class: 'tabela-vazia', text: 'Tudo certo: os PDFs pendentes do ciclo já estão no padrão novo.' }));
+      if (l.some(function (x) { return x.pdfs.some(function (p) { return p.conferir; }); })) corpo.appendChild(el('p', { class: 'data-fraca', text: '"Arquivo ainda não conferido": o PDF não está neste aparelho ou ainda não foi lido aqui. Se já for do padrão novo, abra a aula em Ler e ele sai da lista.' }));
+      l.forEach(function (x) {
+        corpo.appendChild(el('div', { class: 'pdn-materia' }, [
+          el('div', { class: 'pdn-cab' }, [el('span', { class: 'pdn-cor', style: 'background:' + x.d.cor }), el('strong', { text: x.d.nome }), el('span', { text: x.pdfs.length === 1 ? '1 PDF' : x.pdfs.length + ' PDFs' })])
+        ].concat(x.pdfs.map(function (p) { return linha(x.d, p); }))));
+      });
+    }
+    desenhar();
+    var m = UI.modal('PDFs no padrão novo', [
+      el('p', { class: 'modal-desc', text: 'Aulas ainda não lidas ou com questões por fazer, nas matérias do ciclo em Modo Leitura. A ordem é a do ciclo, a partir da matéria da vez.' }),
+      corpo
+    ], [{ texto: 'Fechar', classe: 'btn-secundario' }]);
+    m.caixa.classList.add('modal-troca');
   }
 
   // Troca das questões do TEC pelas do PDF, em uma ou várias matérias, com o que falta em cada jeito.
