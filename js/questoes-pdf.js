@@ -47,6 +47,7 @@ var QuestoesPdf = (function () {
         }) };
         var f = { arq: g.arq, v: g.v, qs: todas.map(function (q) { var m = { id: q.id, h: q.h }; if (q.g === 'X') m.x = true; return m; }), ineditas: todas.filter(function (q) { return q.tipo !== 'Questão'; }).length };
         if (lido.teoria && todas.length) { f.teoria = lido.teoria.paginas; f.corta = lido.teoria.corta; f.y = lido.teoria.y; }
+        if (lido.mista && todas.length) f.mista = true; else if (lido.mista === false) f.fixacao = lido.meio; // PDF com as questões comentadas ao longo da teoria
         if (JSON.stringify(x.aula.questoes || null) !== JSON.stringify(f)) Dados.definirQuestoesAula(aulaId, f);
         memoria[aulaId] = g;
         return transacao('readwrite', function (l) { return l.put(g); }).catch(function (e) { console.warn('Questões só na memória', e); }).then(function () { return g; });

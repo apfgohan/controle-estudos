@@ -1157,12 +1157,12 @@ var Dados = (function () {
   }
 
   // ---------- Questões do PDF no programa ----------
-  // Ficha das questões reconhecidas na aula: a.questoes = { arq, v, qs: [{ id, h, x }], ineditas, teoria, corta, y }.
+  // Ficha das questões reconhecidas na aula: a.questoes = { arq, v, qs: [{ id, h, x }], ineditas, teoria, corta, y, fixacao, mista }.
   // x = anulada; teoria = páginas de teoria; corta/y = a última é dividida com as questões, que começam na altura y.
   function questoesDaAula(a) { return (a && a.tipo === 'pdf' && a.questoes && a.questoes.qs) || []; }
   function definirQuestoesAula(id, f) {
     var x = aula(id); if (!x) return;
-    var nova = !x.aula.questoes || x.aula.questoes.arq !== f.arq;
+    var ant = x.aula.questoes, nova = !ant || ant.arq !== f.arq || !(ant.qs || []).length;
     x.aula.questoes = f;
     if (f.qs.length) { delete x.aula.semQuestoes; if (nova && f.teoria && !x.aula.concluido) x.aula.paginas = f.teoria; }
     salvar();

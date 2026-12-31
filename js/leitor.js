@@ -145,7 +145,7 @@ var Leitor = (function () {
         UI.aviso('Lendo as questões do PDF…');
         return QuestoesPdf.processar(a.id).then(function (g) {
           var f = Dados.aula(a.id).aula.questoes || {};
-          UI.aviso(g.questoes.length ? f.teoria + ' páginas de teoria e ' + g.questoes.length + ' questões' + noDrive : 'PDF guardado, mas nenhuma questão foi reconhecida nele' + noDrive); return n;
+          UI.aviso(g.questoes.length ? (f.mista ? f.teoria + ' páginas de leitura, com ' + g.questoes.length + ' questões ao longo delas' : f.teoria + ' páginas de teoria e ' + g.questoes.length + ' questões' + (f.fixacao ? ' na bateria final' : '')) + noDrive : 'PDF guardado, mas nenhuma questão foi reconhecida nele' + noDrive); return n;
         }, function (e) { console.error(e); UI.aviso('PDF guardado, mas não foi possível ler as questões'); return n; });
       });
     }).catch(function (e) { if (e && e.message !== 'não é PDF') { console.error(e); UI.aviso('Não foi possível ler esse PDF'); } throw e; });
