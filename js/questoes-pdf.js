@@ -6,9 +6,9 @@
 //  - Lançamento: acertos, erros e tempo saem das respostas e do cronômetro; dá para seguir para a próxima meta.
 var QuestoesPdf = (function () {
   var el = UI.el, SVG = 'http://www.w3.org/2000/svg';
-  var CORES = [['Amarelo', '#FFE283'], ['Verde', '#BFEBB2'], ['Azul', '#BFDCFB'], ['Vermelho', '#FF9696'], ['Lilás', '#DCCDFB']];
+  var CORES = [['Amarelo', '#FFE283'], ['Verde', '#BFEBB2'], ['Azul', '#BFDCFB'], ['Rosa', '#FFC8D0'], ['Lilás', '#DCCDFB']];
   var TINTAS = [['Azul', '#1f4fd8'], ['Vermelha', '#d62828'], ['Preta', '#1b1b1b'], ['Verde', '#1f8a4c']];
-  var GROSSURAS = [['Fina', 1.6], ['Média', 2.8], ['Grossa', 4.8]];
+  var GROSSURAS = [['Fina', 1.6], ['Média', 2.8], ['Grossa', 4.8]], GROSSURAS_GRIFO = [['Fina', 12], ['Média', 16], ['Grossa', 22]];
 
   // ---------- Questões guardadas no aparelho ----------
   var abrindo = null, memoria = {};
@@ -242,7 +242,7 @@ var QuestoesPdf = (function () {
 
   // ---------- Tela ----------
   var s = null; // { chave, etapa, raiz, corpo, qs, i, anot, mem, desde }
-  var modo = '', cor = 0, tinta = 0, grossa = 1, fl = null, usoCaneta = -1e9, desfazerTraco = null, ultimo = {}, timers = {};
+  var modo = '', cor = 0, tinta = 0, grossa = 1, grossaG = 1, obs = null, fl = null, usoCaneta = -1e9, desfazerTraco = null, ultimo = {}, timers = {};
 
   function render(raiz, partes) {
     var chave = Dados.chavePdfAtual(decodeURIComponent(partes.join('/')));
@@ -280,7 +280,10 @@ var QuestoesPdf = (function () {
 
   // Resposta nesta etapa; anotações dela (na refação, a questão começa limpa); e o que vale só com a tela aberta.
   function R(q) { return Dados.respostaPdf(q.aulaId, q, s.etapa); }
-  function A(q) { var k = q.id + (s.etapa === 'aula' ? '' : '~' + s.etapa), t = s.anot[q.aulaId], a = t[k] || (t[k] = { id: k }); if (!a.d) a.d = {}; if (!a.t) a.t = []; if (!a.fora) a.fora = {}; return a; }
+  function A(q) { var k = q.id + (s.etapa === 'aula' ? '' : '~' + s.etapa), t = s.anot[q.aulaId], a = t[k] || (t[k] = { id: k }); if (!a.d) a.d = {}; if (!a.t) a.t = []; if (!a.fora) a.fora = {};
+    // r = grifos. Os antigos (d, por campo do texto) passam para o formato de agora.
+    if (!a.r) a.r = []; Object.keys(a.d).forEach(function (c) { a.d[c].forEach(function (g) { a.r.push({ g: g.g, k: c, i: g.i, f: g.f }); }); }); a.d = {};
+    return a; }
   function M(q) { var k = q.aulaId + q.id; return s.mem[k] || (s.mem[k] = { m: '', c: false, seg: 0 }); }
   function acertou(q) { var r = R(q); return r ? r.ok : null; }
 
@@ -288,7 +291,7 @@ var QuestoesPdf = (function () {
   var pend = {};
   function salvarAnot(id, t) {
     clearTimeout(timers[id]); delete timers[id]; delete pend[id];
-    var itens = Object.keys(t).map(function (k) { return t[k]; }).filter(function (a) { return a.t.length || Object.keys(a.d).some(function (c) { return a.d[c].length; }) || Object.keys(a.fora).some(function (c) { return a.fora[c]; }); });
+    var itens = Object.keys(t).map(function (k) { return t[k]; }).filter(function (a) { return a.t.length || (a.r || []).length || Object.keys(a.d || {}).some(function (c) { return a.d[c].length; }) || Object.keys(a.fora).some(function (c) { return a.fora[c]; }); });
     PdfsDados.salvarGrifos('questoes-' + id, itens, 0, null).catch(function (e) { console.error(e); });
   }
   function enviarAgora() { Object.keys(pend).forEach(function (id) { salvarAnot(id, pend[id]); }); }
@@ -308,7 +311,7 @@ var QuestoesPdf = (function () {
       el('div', { class: 'qp-barra' }, [ferramentas(q), el('span', { class: 'qp-esp' }), placar()]), folha(q), comentario(q),
       el('div', { class: 'qp-pe' }, [mapa(), el('span', { class: 'qp-esp' }), resultado(q), verComent(q), botoes(q)])]));
     c.style.minHeight = ''; window.scrollTo(0, y);
-    criarTinta(c.querySelector('.qp-folha'), q);
+    criarTinta(c, q);
   }
   function cabecalho(x) {
     var it = x.it, st = Dados.situacaoPdf(it.chave), aula = it.aula, sub;
@@ -326,25 +329,16 @@ var QuestoesPdf = (function () {
     ]);
   }
 
-  function texto(cl, t, campo, q) { var n = el('div', { class: 'qp-txt ' + (cl || ''), 'data-c': campo }); n._t = t; pintar(n, q); return n; }
+  function texto(cl, t, campo) { var n = el('div', { class: 'qp-txt ' + (cl || ''), 'data-c': campo }, pedacos(t)); return n; }
   // Um espaço entre os parágrafos e os itens (I, II, III): a quebra continua no texto, então as posições dos grifos não mudam.
   function pedacos(t) { return t.split(/(\n)/).filter(Boolean).map(function (x) { return x === '\n' ? el('span', { class: 'qp-par', text: x }) : document.createTextNode(x); }); }
-  function pintar(n, q) {
-    var ss = A(q).d[n.getAttribute('data-c')] || [], cs = [0, n._t.length]; n.innerHTML = '';
-    ss.forEach(function (g) { cs.push(g.i, g.f); }); cs.sort(function (a, b) { return a - b; });
-    for (var k = 1; k < cs.length; k++) if (cs[k] > cs[k - 1]) {
-      var a = cs[k - 1], b = cs[k], g = ss.filter(function (y) { return y.i <= a && y.f >= b; })[0];
-      var ps = pedacos(n._t.slice(a, b));
-      if (g) n.appendChild(el('span', { class: 'qp-g', style: { background: CORES[g.g][1] } }, ps)); else ps.forEach(function (x) { n.appendChild(x); });
-    }
-  }
   function ferramentas(q) {
     function bt(ic, t, m, dica) { return el('button', { type: 'button', class: 'leitor-bt' + (modo === m ? ' ativo' : ''), title: dica, 'aria-pressed': String(modo === m), onclick: function () { modo = modo === m ? '' : m; tela(); } }, [UI.icone(ic), el('span', { class: 'qp-rot', text: t })]); }
-    var bola = el('button', { type: 'button', class: 'leitor-cor-atual', title: 'Cor do marca-texto (teclas 1 a 5)', 'aria-label': 'Cor do marca-texto', style: { background: CORES[cor][1] }, onclick: function (ev) { ev.stopPropagation(); cores(bola, CORES, function (k) { cor = k; modo = 'grifo'; tela(); }); } });
+    var bola = el('button', { type: 'button', class: 'leitor-cor-atual', title: 'Cor e grossura do marca-texto (teclas 1 a 5)', 'aria-label': 'Cor do marca-texto', style: { background: CORES[cor][1] }, onclick: function (ev) { ev.stopPropagation(); cores(bola, CORES, function (k) { cor = k; modo = 'grifo'; tela(); }); grossuras(GROSSURAS_GRIFO, grossaG, function (k) { grossaG = k; modo = 'grifo'; }); } });
     var bolaT = el('button', { type: 'button', class: 'leitor-cor-atual', title: 'Cor e grossura da caneta', 'aria-label': 'Cor e grossura da caneta', style: { background: TINTAS[tinta][1] }, onclick: function (ev) { ev.stopPropagation(); cores(bolaT, TINTAS, function (k) { tinta = k; modo = 'caneta'; tela(); });
-      fl.appendChild(el('div', { class: 'leitor-cores-linha', style: { marginTop: '10px' } }, GROSSURAS.map(function (g, k) { return el('button', { type: 'button', class: 'leitor-grossura' + (grossa === k ? ' ativa' : ''), text: g[0], onclick: function (x) { x.stopPropagation(); grossa = k; modo = 'caneta'; tela(); } }); }))); } });
+      grossuras(GROSSURAS, grossa, function (k) { grossa = k; modo = 'caneta'; }); } });
     return el('div', { class: 'qp-ferr' }, [
-      el('span', { class: 'leitor-grifar' }, [bt('grifo', 'Grifar', 'grifo', 'Arraste sobre o texto para grifar. Clique num grifo para tirar.'), bola]),
+      el('span', { class: 'leitor-grifar' }, [bt('grifo', 'Grifar', 'grifo', 'Arraste sobre o texto: a faixa encaixa na linha. A borracha tira o grifo.'), bola]),
       el('span', { class: 'leitor-grifar' }, [bt('lapis', 'Caneta', 'caneta', 'Escrever, riscar e circular à mão livre'), bolaT]), bt('borracha', 'Borracha', 'borracha', 'Passe por cima de um traço ou de um grifo para apagar'),
       el('button', { type: 'button', class: 'leitor-bt', title: 'Mostra a questão como está no PDF', onclick: function () { verPdf(q); } }, [UI.icone('lupa'), el('span', { class: 'qp-rot', text: 'Ver no PDF' })])]);
   }
@@ -352,23 +346,22 @@ var QuestoesPdf = (function () {
     var a = A(q), m = M(q), r = R(q), x = s.etapa === 'aula' ? null : Dados.aula(q.aulaId);
     var f = el('div', { class: 'qp-folha' }, [
       el('div', { class: 'qp-enun' }, [el('div', { class: 'qp-num' }, [el('strong', { text: s.etapa === 'aula' ? q.tipo + ' ' + q.n : 'Questão ' + (s.i + 1) + ' de ' + s.qs.length }), el('span', { text: q.banca })]),
-        x ? el('div', { class: 'qp-origem', text: q.tipo + ' ' + q.n + ' · ' + Dados.nomeAula(x.aula) + ' · ' + x.bloco.nome }) : null, texto('', q.e, 'e', q),
+        x ? el('div', { class: 'qp-origem', text: q.tipo + ' ' + q.n + ' · ' + Dados.nomeAula(x.aula) + ' · ' + x.bloco.nome }) : null, texto('', q.e, 'e'),
         q.tabela ? el('p', { class: 'qp-tab', text: 'Esta questão tem tabela. Se algo ficar confuso, use Ver no PDF.' }) : null]),
       el('div', { class: 'qp-alts' }, (q.ce ? ['Certo', 'Errado'] : q.alts).map(function (t, n) {
         var L = q.ce ? 'CE'[n] : 'ABCDE'[n], cl = 'qp-alt' + (a.fora[L] ? ' fora' : '') + (!r ? (m.m === L ? ' marcada' : '') : L === q.g ? ' certa' : r.r === L && !r.ok ? ' errada' : '');
         return el('div', { class: cl, title: r ? null : 'Dois cliques: ' + (a.fora[L] ? 'trazer de volta' : 'eliminar'), onclick: function (ev) { if (!r && !ev.target.closest('.qp-elim')) clicar(q, L, !!ev.target.closest('.qp-letra')); } }, [
-          el('button', { type: 'button', class: 'qp-letra', text: L, 'aria-label': 'Marcar ' + (q.ce ? t : 'a alternativa ' + L) }), texto('', t, 'a' + L, q),
-          r ? el('span') : el('button', { type: 'button', class: 'qp-elim', title: a.fora[L] ? 'Trazer a alternativa de volta' : 'Eliminar a alternativa', text: a.fora[L] ? '↺' : '✕', onclick: function () { eliminar(q, L); } })]);
+          el('button', { type: 'button', class: 'qp-letra', text: L, 'aria-label': 'Marcar ' + (q.ce ? t : 'a alternativa ' + L) }), texto('', t, 'a' + L),
+          r ? el('button', { type: 'button', class: 'qp-elim', disabled: true, 'aria-hidden': 'true', style: { visibility: 'hidden' }, text: '✕' }) : el('button', { type: 'button', class: 'qp-elim', title: a.fora[L] ? 'Trazer a alternativa de volta' : 'Eliminar a alternativa', text: a.fora[L] ? '↺' : '✕', onclick: function () { eliminar(q, L); } })]);
       }))]);
-    f.addEventListener('mouseup', function (ev) { setTimeout(function () { aplicar(ev, f, q); }, 0); });
     return f;
   }
   // Um clique marca; dois cliques rápidos eliminam (ou trazem de volta), sem perder a resposta que já estava marcada.
   function clicar(q, L, naLetra) {
     var m = M(q), agora = Date.now(), k = q.aulaId + q.id + L;
-    if (ultimo.id === k && agora - ultimo.t < 380) { if (modo === 'grifo' && !naLetra) return; getSelection().removeAllRanges(); m.m = ultimo.m; ultimo = {}; eliminar(q, L); return; }
+    if (ultimo.id === k && agora - ultimo.t < 380) { getSelection().removeAllRanges(); m.m = ultimo.m; ultimo = {}; eliminar(q, L); return; }
     ultimo = { id: k, t: agora, m: m.m };
-    if (A(q).fora[L] || (!naLetra && (modo === 'grifo' || String(getSelection())))) return; // eliminada só volta com dois cliques ou no botão
+    if (A(q).fora[L] || (!naLetra && String(getSelection()))) return; // eliminada só volta com dois cliques ou no botão
     marcar(q, L);
   }
   function eliminar(q, L) { var a = A(q), m = M(q); a.fora[L] = !a.fora[L]; if (a.fora[L] && m.m === L) m.m = ''; gravarAnot(q); tela(); }
@@ -384,7 +377,7 @@ var QuestoesPdf = (function () {
   function verComent(q) { var m = M(q); return R(q) && q.coment.length ? el('button', { type: 'button', class: 'btn btn-secundario', text: m.c ? 'Esconder comentário' : 'Ver comentário', onclick: function () { m.c = !m.c; tela(); } }) : null; }
   function comentario(q) {
     if (!R(q) || !M(q).c) return null;
-    return el('div', { class: 'qp-coment' }, [el('h3', { text: 'Comentários' })].concat(q.coment.map(function (b) {
+    return el('div', { class: 'qp-coment', 'data-c': 'coment' }, [el('h3', { text: 'Comentários' })].concat(q.coment.map(function (b) {
       if (b.t === 'lei') return el('blockquote', null, b.ls.map(function (l) { var m = l.match(/^(Arts?\. ?[\d.]+[º°]?(?:-[A-Z])?\.?|§ ?\d+[º°]?|[IVXLC]+ [-–]|[a-z]\))\s/); return el('div', null, m ? [el('b', { text: m[1] }), l.slice(m[1].length)] : l); }));
       return el('p', null, [b.rot ? el('strong', { class: b.ok === true ? 'ok' : b.ok === false ? 'no' : '', text: b.rot + ' ' }) : null, b.txt]);
     })));
@@ -405,68 +398,188 @@ var QuestoesPdf = (function () {
   }
   function mapa() { return el('div', { class: 'qp-mapa' }, s.qs.map(function (q, k) { var a = acertou(q); return el('button', { type: 'button', title: q.tipo + ' ' + q.n + (a === null ? '' : a ? ' · acertou' : ' · errou'), 'aria-current': k === s.i ? 'true' : null, class: (a === null ? '' : a ? 'ok' : 'no') + (k === s.i ? ' atual' : ''), text: String(k + 1), onclick: function () { ir(k); } }); })); }
 
-  // ---------- Grifar ----------
-  function pos(campo, no, desl) { var r = document.createRange(); r.selectNodeContents(campo); r.setEnd(no, desl); return r.toString().length; }
-  function aplicar(ev, folha, q) {
-    if (modo !== 'grifo' || !document.body.contains(folha)) return;
-    var sel = getSelection(), faixas = [];
-    if (sel.rangeCount && !sel.isCollapsed) {
-      var r = sel.getRangeAt(0);
-      folha.querySelectorAll('.qp-txt').forEach(function (n) { if (!r.intersectsNode(n)) return; var a = n.contains(r.startContainer) ? pos(n, r.startContainer, r.startOffset) : 0, b = n.contains(r.endContainer) ? pos(n, r.endContainer, r.endOffset) : n._t.length; if (b > a) faixas.push([n, a, b]); });
-    } else {
-      var n = ev.target.closest('.qp-txt'), p = n && document.caretRangeFromPoint && document.caretRangeFromPoint(ev.clientX, ev.clientY); if (!p || !n.contains(p.startContainer)) return;
-      var o = pos(n, p.startContainer, p.startOffset), h = (A(q).d[n.getAttribute('data-c')] || []).filter(function (x) { return x.i <= o && x.f >= o; })[0];
-      if (h) { trocar(q, n, h.i, h.f, null); gravarAnot(q); } return;
-    }
-    faixas.forEach(function (f) { trocar(q, f[0], f[1], f[2], cor); }); sel.removeAllRanges(); gravarAnot(q);
+  // ---------- Texto na tela: linhas e letras embaixo de um grifo ----------
+  function textos(campo) { var w = document.createTreeWalker(campo, NodeFilter.SHOW_TEXT), r = [], n, de = 0; while ((n = w.nextNode())) { r.push({ n: n, de: de }); de += n.length; } return r; }
+  // Retângulos (na janela) das linhas que o trecho i..f ocupa hoje.
+  function linhasDoTrecho(campo, i, f) {
+    var r = [];
+    textos(campo).forEach(function (t) {
+      var a = Math.max(0, i - t.de), b = Math.min(t.n.length, f - t.de); if (b <= a || t.n.data === '\n') return;
+      var g = document.createRange(); g.setStart(t.n, a); g.setEnd(t.n, b);
+      [].forEach.call(g.getClientRects(), function (c) {
+        if (c.width < 0.5) return; var u = r[r.length - 1];
+        if (u && Math.abs(u.y - c.top) < u.h * 0.5) { var d = Math.max(u.x + u.w, c.right); u.x = Math.min(u.x, c.left); u.w = d - u.x; } else r.push({ x: c.left, y: c.top, w: c.width, h: c.height });
+      });
+    });
+    return r;
   }
-  // Tira o grifo do trecho e, se houver cor, aplica a nova (juntando com os vizinhos iguais).
-  function trocar(q, n, a, b, valor) {
-    var d = A(q).d, k = n.getAttribute('data-c'), r = [];
-    (d[k] || []).forEach(function (g) { if (g.f < a || g.i > b) { r.push(g); return; } if (valor != null && g.g === valor) { a = Math.min(a, g.i); b = Math.max(b, g.f); return; } if (g.i < a) r.push({ i: g.i, f: a, g: g.g }); if (g.f > b) r.push({ i: b, f: g.f, g: g.g }); });
-    if (valor != null) r.push({ i: a, f: b, g: valor }); d[k] = r; pintar(n, q);
+  // Letras cujo meio está entre x0 e x1, na linha que passa por ym.
+  function trechoNaFaixa(campo, x0, x1, ym) {
+    var i = -1, f = -1, g = document.createRange();
+    textos(campo).forEach(function (t) {
+      g.selectNodeContents(t.n); if (![].some.call(g.getClientRects(), function (c) { return ym >= c.top && ym <= c.bottom; })) return;
+      for (var k = 0; k < t.n.length; k++) { g.setStart(t.n, k); g.setEnd(t.n, k + 1); var c = g.getBoundingClientRect(), m = (c.left + c.right) / 2; if (c.width && ym >= c.top && ym <= c.bottom && m >= x0 && m <= x1) { if (i < 0) i = t.de + k; f = t.de + k + 1; } }
+    });
+    return i < 0 ? null : { i: i, f: f };
   }
 
-  // ---------- Caneta (a da extensão Anotador Tec: um ponto por quadro, largura pela pressão ou pela velocidade) ----------
+  // ---------- Caneta e marca-texto (os da extensão Anotador Tec) ----------
+  // Caneta: um ponto por quadro, largura pela pressão ou pela velocidade. Marca-texto: faixa reta com pontas redondas,
+  // encaixada na linha de texto, com um círculo do tamanho da marca no lugar do cursor.
+  // A camada cobre a página inteira. Cada traço guarda a posição a partir de uma zona (z): a folha da questão (sem z), o
+  // comentário ('c', só aparece com ele aberto) ou o rodapé e o espaço abaixo dele ('p').
   function r1(n) { return Math.round(n * 10) / 10; }
+  function r2(n) { return Math.round(n * 100) / 100; }
   function contorno(t, andando) {
     var c = AnotTecPF.getStroke(t.p, { size: t.l * 1.6, thinning: 0.6, smoothing: 0.5, streamline: t.s, easing: function (x) { return Math.sin(x * Math.PI / 2); }, simulatePressure: !t.real, last: !andando });
     if (!c.length) return ''; var d = 'M' + r1(c[0][0]) + ' ' + r1(c[0][1]) + 'Q';
     c.forEach(function (a, k) { var b = c[(k + 1) % c.length]; d += r1(a[0]) + ' ' + r1(a[1]) + ' ' + r1((a[0] + b[0]) / 2) + ' ' + r1((a[1] + b[1]) / 2) + ' '; }); return d + 'Z';
   }
   function distSeg(p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]); }
-  function criarTinta(folha, q) {
-    var svg = document.createElementNS(SVG, 'svg'), e = A(q), at = null, no = null, apaga = false, pendente = null, quadro = null, ativo = null, larg = folha.clientWidth; svg.setAttribute('class', 'qp-tinta'); folha.appendChild(svg);
-    // Traço feito com a folha em outra largura: acompanha na horizontal.
-    function risco(t) { var p = document.createElementNS(SVG, 'path'); p.setAttribute('fill', TINTAS[t.c][1]); p.setAttribute('d', contorno(t)); if (t.w && Math.abs(t.w - larg) > 2) p.setAttribute('transform', 'scale(' + (larg / t.w).toFixed(4) + ' 1)'); svg.appendChild(p); return p; }
-    function refazer() { svg.innerHTML = ''; e.t.forEach(risco); } refazer(); desfazerTraco = function () { if (e.t.pop()) { refazer(); gravarAnot(q); } };
-    function pt(ev, real) { var r = svg.getBoundingClientRect(), p = [Math.round((ev.clientX - r.left) * 100) / 100, Math.round((ev.clientY - r.top) * 100) / 100]; if (real) p.push(Math.round(ev.pressure * 1000) / 1000); return p; }
-    function mais(ev) { var p = pt(ev, at.real), u = at.p[at.p.length - 1]; if (p[0] !== u[0] || p[1] !== u[1]) at.p.push(p); }
-    // A borracha apaga traços e também o grifo inteiro que estiver embaixo dela.
-    function apagarGrifo(ev) {
-      var g = document.elementsFromPoint(ev.clientX, ev.clientY).filter(function (x) { return x.classList.contains('qp-g'); })[0]; if (!g) return;
-      var n = g.parentNode, a = 0, x = g; while ((x = x.previousSibling)) a += x.textContent.length;
-      var h = (e.d[n.getAttribute('data-c')] || []).filter(function (y) { return y.i <= a && y.f > a; })[0]; if (h) { trocar(q, n, h.i, h.f, null); gravarAnot(q); }
+  function svgEl(tag, pai, at) { var n = document.createElementNS(SVG, tag); for (var k in at || {}) n.setAttribute(k, at[k]); if (pai) pai.appendChild(n); return n; }
+  function faixaDaLinha(l) { return { y: l.y + l.h * 0.12, h: l.h * 0.8 }; }
+  function criarTinta(raiz, q) {
+    var folha = raiz.querySelector('.qp-folha'), caixa = raiz.querySelector('.qp-caixa'), conteudo = document.getElementById('conteudo'), e = A(q), mem = M(q);
+    var zonas = { f: folha, c: raiz.querySelector('.qp-coment'), p: raiz.querySelector('.qp-pe') }, org = {}, larg = 0, camG = el('div', { class: 'qp-camada qp-camada-g' }), cam = el('div', { class: 'qp-camada qp-tinta' });
+    var svgG = svgEl('svg', camG), svgT = svgEl('svg', cam), gs = { g: {}, t: {} }; ['f', 'c', 'p'].forEach(function (z) { gs.g[z] = svgEl('g', svgG); gs.t[z] = svgEl('g', svgT); });
+    raiz.appendChild(camG); raiz.appendChild(cam);
+    var at = null, no = null, tipo = '', pendente = null, quadro = null, ativo = null, ini = null, apagou = false, redesenhar = false;
+    if (!mem.h) { mem.h = []; mem.r = []; }
+
+    // ----- Tamanho da camada e desenho do que está guardado -----
+    function ajustar() {
+      var r = raiz.getBoundingClientRect(), p = conteudo.parentNode.getBoundingClientRect(), t = conteudo.getBoundingClientRect(), l = Math.max(0, p.left), y = t.top;
+      [camG, cam].forEach(function (c) { c.style.left = l - r.left + 'px'; c.style.top = y - r.top + 'px'; c.style.width = Math.min(p.right, document.documentElement.clientWidth) - l + 'px'; c.style.height = Math.max(t.bottom, window.innerHeight) - y + 'px'; });
+      larg = folha.clientWidth;
+      for (var z in zonas) if (zonas[z]) { var b = zonas[z].getBoundingClientRect(); org[z] = [b.left - l, b.top - y]; gs.g[z].setAttribute('transform', 'translate(' + org[z] + ')'); gs.t[z].setAttribute('transform', 'translate(' + org[z] + ')'); }
     }
-    function apagar(ev) { apagarGrifo(ev); var p = pt(ev), n = e.t.length; e.t = e.t.filter(function (t) { var k = t.w ? larg / t.w : 1, a = [p[0] / k, p[1]]; return !t.p.some(function (y, i) { return distSeg(a, t.p[Math.max(0, i - 1)], y) < 8 + t.l; }); }); if (e.t.length !== n) { refazer(); gravarAnot(q); } }
-    svg.addEventListener('pointerdown', function (ev) {
+    function visivel(t) { return !!zonas[t.z || 'f']; }
+    // Traço feito com a folha em outra largura: acompanha na horizontal.
+    function risco(t) { var p = svgEl('path', gs.t[t.z || 'f'], { d: contorno(t) }); p.style.fill = t.c === 2 ? 'var(--qp-preta)' : TINTAS[t.c][1]; if (t.w && Math.abs(t.w - larg) > 2) p.setAttribute('transform', 'scale(' + (larg / t.w).toFixed(4) + ' 1)'); return p; }
+    // Faixas do grifo: a original enquanto o texto está no mesmo lugar; se ele mudou de linha, as linhas atuais do trecho.
+    function faixas(t) {
+      var campo = t.k && raiz.querySelector('[data-c="' + t.k + '"]'), ls = campo ? linhasDoTrecho(campo, t.i, t.f) : [], o = zonas[t.z || 'f'].getBoundingClientRect();
+      ls.forEach(function (l) { l.x -= o.left; l.y -= o.top; });
+      if (!ls.length) { if (t.x == null) return []; var k = t.l ? larg / t.l : 1; return [{ x: t.x * k, y: t.y, w: t.w * k, h: t.h }]; }
+      if (t.r && ls.length === 1 && Math.abs(ls[0].x - t.r[0]) < 2.5 && Math.abs(ls[0].y - t.r[1]) < 2.5 && Math.abs(ls[0].w - t.r[2]) < 4) return [t];
+      return ls.map(function (l) { var f = faixaDaLinha(l); return { x: l.x - 3, y: f.y, w: l.w + 6, h: f.h }; });
+    }
+    function barra(z, c) { return svgEl('rect', gs.g[z], { fill: CORES[c][1] }); }
+    function medir(n, f) { n.setAttribute('x', r1(f.x)); n.setAttribute('y', r1(f.y)); n.setAttribute('width', r1(f.w)); n.setAttribute('height', r1(f.h)); n.setAttribute('rx', r1(f.h / 2)); }
+    function refazer() {
+      for (var z in gs.g) { gs.g[z].innerHTML = ''; gs.t[z].innerHTML = ''; }
+      e.t.filter(visivel).forEach(risco); e.r.filter(visivel).forEach(function (t) { faixas(t).forEach(function (f) { medir(barra(t.z || 'f', t.g), f); }); });
+    }
+    ajustar(); refazer();
+    if (obs) obs.disconnect();
+    if (window.ResizeObserver) { var tam = ''; obs = new ResizeObserver(function () { var n = [folha.clientWidth, folha.clientHeight, conteudo.clientWidth, conteudo.clientHeight].join(); if (!tam) { tam = n; return; } if (n === tam || !document.body.contains(cam)) return; tam = n; if (at) { redesenhar = true; return; } ajustar(); refazer(); }); obs.observe(folha); obs.observe(conteudo); }
+
+    // ----- Voltar e avançar (Ctrl+Z e Ctrl+Y) -----
+    function guardar() { mem.h.push([e.t.slice(), e.r.slice()]); if (mem.h.length > 100) mem.h.shift(); mem.r = []; }
+    function passo(de, para) { var x = de.pop(); if (!x) return; para.push([e.t.slice(), e.r.slice()]); e.t = x[0]; e.r = x[1]; refazer(); gravarAnot(q); }
+    desfazerTraco = function (avancar) { if (avancar) passo(mem.r, mem.h); else passo(mem.h, mem.r); };
+
+    // ----- Mira do marca-texto -----
+    var mira = svgEl('circle', svgT, { class: 'qp-mira' }), quadroMira = null, posMira = null, tamMira = 0;
+    function porMira(x, y, d) { mira.setAttribute('cx', x); mira.setAttribute('cy', y); mira.setAttribute('r', Math.max(1, d / 2 - 0.5)); mira.style.display = 'block'; }
+    function moverMira(ev) {
+      if (modo !== 'grifo') return; var o = cam.getBoundingClientRect(), x = ev.clientX - o.left, y = ev.clientY - o.top; mira.style.fill = CORES[cor][1];
+      if (at && tipo === 'grifo') { porMira(x, at.y + at.h / 2 + org[at.z || 'f'][1], at.h); return; }
+      posMira = [ev.clientX, ev.clientY]; porMira(x, y, tamMira || GROSSURAS_GRIFO[grossaG][1]);
+      if (!quadroMira) quadroMira = requestAnimationFrame(function () { quadroMira = null; if (!posMira || at) return; var l = linhaDeTexto(posMira[0], posMira[0], posMira[1], 1); tamMira = l ? l.h * 0.8 : GROSSURAS_GRIFO[grossaG][1]; mira.setAttribute('r', Math.max(1, tamMira / 2 - 0.5)); });
+    }
+    function semCamada(fn) { cam.style.pointerEvents = 'none'; try { return fn(); } finally { cam.style.pointerEvents = ''; } }
+    // A linha de texto da questão embaixo do ponto: a altura dela é a régua do grifo.
+    function linhaDeTexto(x0, x1, y, amostras) {
+      if (!document.caretRangeFromPoint) return null; var n = amostras || 5, achados = [];
+      semCamada(function () { for (var k = 1; k <= n; k++) {
+        var c = document.caretRangeFromPoint(x0 + (x1 - x0) * k / (n + 1), y), t = c && c.startContainer; if (!t || t.nodeType !== 3 || !t.length || t.data === '\n') continue;
+        if (!t.parentNode.closest('.qp-folha, .qp-coment') || t.parentNode.closest('button')) continue;
+        var i = Math.min(c.startOffset, t.length - 1), g = document.createRange(); g.setStart(t, i); g.setEnd(t, i + 1); var b = g.getBoundingClientRect();
+        if (!b.height || b.height > 80 || y < b.top - b.height * 0.5 || y > b.bottom + b.height * 0.5) continue;
+        achados.push({ y: b.top, h: b.height, d: Math.abs(b.top + b.height / 2 - y), campo: t.parentNode.closest('[data-c]') });
+      } });
+      return achados.sort(function (a, b) { return a.d - b.d; })[0] || null;
+    }
+
+    // ----- Entrada: mesa digitalizadora, mouse e toque -----
+    function zonaDe(y) { return y >= zonas.p.getBoundingClientRect().top ? 'p' : zonas.c && y >= zonas.c.getBoundingClientRect().top ? 'c' : ''; }
+    function pt(ev, z, real) { var o = zonas[z || 'f'].getBoundingClientRect(), p = [r2(ev.clientX - o.left), r2(ev.clientY - o.top)]; if (real) p.push(Math.round(ev.pressure * 1000) / 1000); return p; }
+    function mais(ev) { var p = pt(ev, at.z, at.real), u = at.p[at.p.length - 1]; if (p[0] !== u[0] || p[1] !== u[1]) at.p.push(p); }
+    function previa(andando) {
+      if (tipo === 'grifo') medir(no, { x: Math.min(at.x0, at.x1) - at.h / 2, y: at.y, w: Math.abs(at.x1 - at.x0) + at.h, h: at.h }); else no.setAttribute('d', contorno(at, andando));
+    }
+    function apagar(ev) {
+      var t = e.t.filter(function (t) { if (!visivel(t)) return true; var p = pt(ev, t.z), k = t.w ? larg / t.w : 1, a = [p[0] / k, p[1]]; return !t.p.some(function (y, i) { return distSeg(a, t.p[Math.max(0, i - 1)], y) < 8 + t.l; }); });
+      var r = e.r.filter(function (t) { if (!visivel(t)) return true; var p = pt(ev, t.z); return !faixas(t).some(function (f) { return p[0] >= f.x - 4 && p[0] <= f.x + f.w + 4 && p[1] >= f.y - 4 && p[1] <= f.y + f.h + 4; }); });
+      if (t.length === e.t.length && r.length === e.r.length) return;
+      if (!apagou) guardar(); apagou = true; e.t = t; e.r = r; refazer(); gravarAnot(q);
+    }
+    // Toque sem arrastar em cima de um botão (letra da alternativa, Responder, Próxima…): aperta o botão em vez de desenhar.
+    function botaoEm(ev) { var b = semCamada(function () { var n = document.elementFromPoint(ev.clientX, ev.clientY); return n && n.closest('button, a'); }); return b && raiz.contains(b) && !b.disabled ? b : null; }
+    function descer(ev) {
       var trase = ev.pointerType === 'pen' && (ev.button === 5 || ev.buttons & 32); // borracha na ponta de trás da caneta
       if (ev.pointerType === 'pen') usoCaneta = ev.timeStamp; else if (ev.pointerType === 'touch' && ev.timeStamp - usoCaneta < 1000) return; // palma da mão
       if (ev.button > 0 && !trase && !(ev.button === 2 && ev.pointerType === 'pen')) return; // o botão lateral da caneta não interrompe o traço
-      ev.preventDefault(); ativo = ev.pointerId; pendente = null; try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
-      if (modo === 'borracha' || trase) { apaga = true; apagar(ev); return; }
-      var real = ev.pointerType !== 'mouse' && ev.pressure !== 0.5; at = { c: tinta, l: GROSSURAS[grossa][1], real: real, s: ev.pointerType === 'mouse' ? 0.5 : 0.2, w: larg, p: [pt(ev, real)] }; no = risco(at);
-    });
-    svg.addEventListener('pointermove', function (ev) {
-      if (ev.pointerType === 'pen') usoCaneta = ev.timeStamp; if (ativo !== ev.pointerId) return; if (apaga) { apagar(ev); return; } if (!at) return;
-      pendente = ev; if (!quadro) quadro = requestAnimationFrame(function () { quadro = null; if (!at) return; if (pendente) { mais(pendente); pendente = null; } no.setAttribute('d', contorno(at, true)); });
-    });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (nome) { svg.addEventListener(nome, function (ev) {
-      if (ativo !== ev.pointerId) return; ativo = null; apaga = false; if (!at) return; if (pendente) { mais(pendente); pendente = null; }
-      var f = pt(ev, at.real), u = at.p[at.p.length - 1]; if (at.real && !(ev.pressure > 0)) f[2] = u[2];
-      if (at.p.length === 1 && f[0] === u[0] && f[1] === u[1]) { f[0] += 0.0001; f[1] += 0.0001; } if (f[0] !== u[0] || f[1] !== u[1]) at.p.push(f);
-      no.setAttribute('d', contorno(at)); e.t.push(at); at = null; gravarAnot(q); }); });
+      ev.preventDefault();
+      if (ativo != null) { if (ev.pointerType === 'touch') return; subir({ pointerId: ativo }); } // o "soltar" do traço anterior se perdeu
+      ativo = ev.pointerId; pendente = null; apagou = false; ini = { x: ev.clientX, y: ev.clientY, d: 0 };
+      var z = zonaDe(ev.clientY), linha = modo === 'grifo' && !trase ? linhaDeTexto(ev.clientX - 6, ev.clientX + 6, ev.clientY) : null, r = caixa.getBoundingClientRect();
+      try { cam.setPointerCapture(ev.pointerId); } catch (x) { /* sem captura */ }
+      // Dedo fora da questão: rola a página.
+      if (ev.pointerType === 'touch' && (ev.clientY > r.bottom || ev.clientY < r.top || ev.clientX < r.left || ev.clientX > r.right)) { tipo = 'rolar'; return; }
+      if (modo === 'borracha' || trase) { tipo = 'apagar'; apagar(ev); return; }
+      if (modo === 'grifo') {
+        var p = pt(ev, z), h = GROSSURAS_GRIFO[grossaG][1], f = linha && faixaDaLinha(linha); tipo = 'grifo';
+        at = { g: cor, z: z, linha: linha, x0: p[0], x1: p[0], h: f ? f.h : h, y: f ? f.y - zonas[z || 'f'].getBoundingClientRect().top : p[1] - h / 2 }; no = barra(z || 'f', cor); moverMira(ev);
+      } else {
+        var real = ev.pointerType !== 'mouse' && ev.pressure !== 0.5; tipo = 'caneta';
+        at = { c: tinta, l: GROSSURAS[grossa][1], real: real, s: ev.pointerType === 'mouse' ? 0.5 : 0.2, w: larg, p: [pt(ev, z, real)] }; if (z) at.z = z; no = risco(at);
+      }
+      previa(true);
+    }
+    function avancar(ev) { if (tipo === 'grifo') at.x1 = pt(ev, at.z)[0]; else mais(ev); }
+    function mover(ev) {
+      if (ev.pointerType === 'pen') usoCaneta = ev.timeStamp; moverMira(ev);
+      if (ativo == null) { if (ev.pointerType === 'pen' && ev.buttons & 1) descer(ev); return; } // alguns drivers de mesa não avisam que a caneta encostou
+      if (ativo !== ev.pointerId) return;
+      if (tipo === 'rolar') { window.scrollBy(0, (ini.u == null ? ini.y : ini.u) - ev.clientY); ini.u = ev.clientY; ini.d = Math.max(ini.d, Math.abs(ev.clientY - ini.y)); return; }
+      ini.d = Math.max(ini.d, Math.hypot(ev.clientX - ini.x, ev.clientY - ini.y));
+      if (tipo === 'apagar') { apagar(ev); return; }
+      pendente = ev; if (!quadro) quadro = requestAnimationFrame(function () { quadro = null; if (!at) return; if (pendente) { avancar(pendente); pendente = null; } previa(true); });
+    }
+    function subir(ev) {
+      if (ativo == null || ativo !== ev.pointerId) return; var t = tipo; ativo = null; tipo = '';
+      var b = ev.type === 'pointerup' && ini.d < 5 && !apagou ? botaoEm(ev) : null;
+      if (b) { if (no) no.remove(); at = no = null; b.click(); return; }
+      if (!at) return; if (quadro) { cancelAnimationFrame(quadro); quadro = null; }
+      var a = at; tipo = t; if (pendente) { avancar(pendente); pendente = null; }
+      if (t === 'grifo') { no.remove(); guardar(); e.r.push(fecharGrifo(a)); }
+      else {
+        if (ev.clientX != null) {
+          var f = pt(ev, a.z, a.real), u = a.p[a.p.length - 1]; if (a.real && !(ev.pressure > 0)) f[2] = u[2];
+          if (a.p.length === 1 && f[0] === u[0] && f[1] === u[1]) { f[0] += 0.0001; f[1] += 0.0001; } if (f[0] !== u[0] || f[1] !== u[1]) a.p.push(f);
+        }
+        previa(false); guardar(); e.t.push(a);
+      }
+      at = no = null; tipo = ''; gravarAnot(q);
+      if (redesenhar) { redesenhar = false; ajustar(); } if (t === 'grifo') refazer();
+    }
+    function fecharGrifo(a) {
+      var z = a.z || 'f', o = zonas[z].getBoundingClientRect(), x0 = Math.min(a.x0, a.x1), x1 = Math.max(a.x0, a.x1), y = a.y, h = a.h, linha = a.linha;
+      // Começou num espaço sem texto: tenta achar a linha ao longo do trecho grifado.
+      if (!linha) { linha = linhaDeTexto(x0 - h / 2 + o.left, x1 + h / 2 + o.left, y + h / 2 + o.top); if (linha) { var f = faixaDaLinha(linha); y = f.y - o.top; h = f.h; } }
+      var t = { g: a.g, x: r1(x0 - h / 2), y: r1(y), w: r1(x1 - x0 + h), h: r1(h), l: larg }; if (a.z) t.z = a.z;
+      var n = linha && linha.campo && trechoNaFaixa(linha.campo, t.x + o.left, t.x + t.w + o.left, y + h / 2 + o.top);
+      if (n) { var c = linhasDoTrecho(linha.campo, n.i, n.f)[0]; if (c) { t.k = linha.campo.getAttribute('data-c'); t.i = n.i; t.f = n.f; t.r = [r1(c.x - o.left), r1(c.y - o.top), r1(c.w)]; } }
+      return t;
+    }
+    cam.addEventListener('pointerdown', descer); cam.addEventListener('pointermove', mover);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { cam.addEventListener(n, subir); });
+    cam.addEventListener('pointerleave', function () { if (!at) { mira.style.display = 'none'; posMira = null; } });
+    cam.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
   }
+  function grossuras(lista, atual, fn) { fl.appendChild(el('div', { class: 'leitor-cores-linha', style: { marginTop: '10px' } }, lista.map(function (g, k) { return el('button', { type: 'button', class: 'leitor-grossura' + (atual === k ? ' ativa' : ''), text: g[0], onclick: function (x) { x.stopPropagation(); fn(k); tela(); } }); }))); }
   function fecharFl() { if (fl) { fl.remove(); fl = null; } }
   function cores(anc, cs, fn) { fecharFl(); var r = anc.getBoundingClientRect(); fl = el('div', { class: 'leitor-flutuante', style: { left: Math.max(8, r.left - 60) + 'px', top: r.bottom + 6 + 'px', padding: '10px' } }, el('div', { class: 'leitor-cores-linha' }, cs.map(function (c, k) { return el('button', { type: 'button', class: 'leitor-cor', title: c[0], 'aria-label': c[0], style: { background: c[1] }, onclick: function (ev) { ev.stopPropagation(); fn(k); } }); }))); document.body.appendChild(fl); }
 
@@ -489,7 +602,7 @@ var QuestoesPdf = (function () {
   document.addEventListener('keydown', function (ev) {
     if (!naTela() || document.querySelector('.modal-fundo') || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
     var v = document.querySelector('.qp-pdf'); if (v) { if (ev.key === 'Escape') v.remove(); return; }
-    if (ev.ctrlKey || ev.metaKey) { if (ev.key.toLowerCase() === 'z' && desfazerTraco) { ev.preventDefault(); desfazerTraco(); } return; }
+    if (ev.ctrlKey || ev.metaKey) { var cz = ev.key.toLowerCase(); if ((cz === 'z' || cz === 'y') && desfazerTraco) { ev.preventDefault(); desfazerTraco(cz === 'y' || ev.shiftKey); } return; }
     if (ev.altKey) return;
     var q = s.qs[s.i], k = ev.key.toUpperCase();
     if (/^[1-5]$/.test(k)) { cor = k - 1; modo = 'grifo'; tela(); }

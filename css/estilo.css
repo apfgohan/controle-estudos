@@ -3080,7 +3080,8 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .pasta-titulo > .bolinha { margin-right: 5px; flex: none; }
 
 /* ---------- Questões do PDF ---------- */
-.qp { max-width: 1240px; margin: 0 auto; }
+:root { --qp-preta: #1b1b1b; } html.tema-escuro { --qp-preta: #e9ebf0; }
+.qp { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 40vh; } /* espaço livre embaixo, para rascunho */
 .qp-bt:hover { border-color: var(--azul); } .qp-bt.pri { background: var(--azul); border-color: var(--azul); color: #fff; } .qp-bt:disabled { opacity: .45; cursor: default; }
 .qp-caixa { background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); }
 .qp-folha { position: relative; padding: 20px 26px 22px; font-size: 16.5px; line-height: 1.65; }
@@ -3094,10 +3095,10 @@ html.tema-escuro .ls-res.no strong { color: #ffb3b3; }
 .qp-alt.fora > .qp-txt { text-decoration: line-through; opacity: .45; } .qp-alt.fora .qp-letra { opacity: .4; }
 .qp-alt.certa { border-color: var(--verde); background: var(--verde-claro); box-shadow: none; } .qp-alt.certa .qp-letra { background: var(--verde); border-color: var(--verde); color: #fff; }
 .qp-alt.errada { border-color: var(--vermelho); background: var(--vermelho-claro); box-shadow: none; } .qp-alt.errada .qp-letra { background: var(--vermelho); border-color: var(--vermelho); color: #fff; }
-.qp-g { color: #1b1d22; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 0; }
-.qp-tinta { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; touch-action: none; }
-.qp-modo-caneta .qp-tinta, .qp-modo-borracha .qp-tinta { pointer-events: auto; cursor: crosshair; } .qp-modo-grifo .qp-txt { cursor: text; }
-.qp-modo-grifo ::selection { background: rgba(255, 210, 70, .55); }
+.qp-camada { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; } .qp-camada > svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.qp-camada-g { mix-blend-mode: multiply; } html.tema-escuro .qp-camada-g { mix-blend-mode: normal; opacity: .36; }
+.qp-tinta { z-index: 3; touch-action: none; user-select: none; -webkit-user-select: none; } .qp-mira { display: none; fill-opacity: .55; stroke: #8a8a8a; stroke-opacity: .7; pointer-events: none; }
+.qp-modo-caneta .qp-tinta, .qp-modo-borracha .qp-tinta, .qp-modo-grifo .qp-tinta { pointer-events: auto; cursor: crosshair; } .qp-modo-grifo .qp-tinta { cursor: none; }
 .qp-res { font-weight: 700; } .qp-res.ok { color: var(--verde-texto); } .qp-res.no { color: var(--vermelho); }
 .qp-coment { margin: 0 26px 24px; padding: 16px 18px; border-radius: 12px; background: var(--superficie-3); font-size: 15.5px; line-height: 1.65; } .qp-coment > * { margin: 0 0 14px; } .qp-coment > :last-child { margin-bottom: 0; } .qp-coment h3 { font-size: 16px; } .qp-coment .ok { color: var(--verde-texto); } .qp-coment .no { color: var(--vermelho); }
 .qp-coment blockquote { padding: 4px 0 4px 16px; margin-left: 4px; border-left: 3px solid var(--azul-borda); color: var(--texto-2); font-size: 14.5px; } .qp-coment blockquote div + div { margin-top: 3px; }
